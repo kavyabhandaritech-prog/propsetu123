@@ -29,6 +29,7 @@ import com.example.data.model.CandidateReviewStatus
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -486,10 +487,12 @@ class FirestoreSyncRepository(
             var query: Query = firestore.collection("public_properties")
                 .whereEqualTo("listingStatus", "ACTIVE")
             val cleanCity = city.trim()
-            if (cleanCity.isNotBlank()) {
-                query = query.whereEqualTo("city", cleanCity)
+            query = if (cleanCity.isNotBlank()) {
+                query.whereEqualTo("city", cleanCity).orderBy("updatedAt", Query.Direction.DESCENDING)
+            } else {
+                // All cities: page by document ID, which needs no extra Firestore index.
+                query.orderBy(FieldPath.documentId())
             }
-            query = query.orderBy("updatedAt", Query.Direction.DESCENDING)
             if (startAfter != null) {
                 query = query.startAfter(startAfter)
             }
@@ -524,10 +527,12 @@ class FirestoreSyncRepository(
             var query: Query = firestore.collection("public_flatmate_listings")
                 .whereEqualTo("status", "ACTIVE")
             val cleanCity = city.trim()
-            if (cleanCity.isNotBlank()) {
-                query = query.whereEqualTo("city", cleanCity)
+            query = if (cleanCity.isNotBlank()) {
+                query.whereEqualTo("city", cleanCity).orderBy("updatedAt", Query.Direction.DESCENDING)
+            } else {
+                // All cities: page by document ID, which needs no extra Firestore index.
+                query.orderBy(FieldPath.documentId())
             }
-            query = query.orderBy("updatedAt", Query.Direction.DESCENDING)
             if (startAfter != null) {
                 query = query.startAfter(startAfter)
             }

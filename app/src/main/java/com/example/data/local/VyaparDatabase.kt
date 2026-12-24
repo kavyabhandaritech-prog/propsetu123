@@ -29,11 +29,6 @@ import com.example.data.model.TenantRequirementEntity
 import com.example.data.model.UserProfileEntity
 import com.example.data.model.VerificationRecordEntity
 import com.example.data.model.WhatsAppImportCandidateEntity
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 @Database(
     entities = [
@@ -70,9 +65,6 @@ abstract class VyaparDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var INSTANCE: VyaparDatabase? = null
-        @Volatile
-        private var hasSeededInProcess: Boolean = false
-        private val seedMutex = Mutex()
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -435,46 +427,11 @@ abstract class VyaparDatabase : RoomDatabase() {
                     )
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .addCallback(object : Callback() {
-                        override fun onCreate(db: SupportSQLiteDatabase) {
-                            super.onCreate(db)
-                            CoroutineScope(Dispatchers.IO).launch {
-                                seedInitialData(force = true)
-                            }
-                        }
-
-                        override fun onDestructiveMigration(db: SupportSQLiteDatabase) {
-                            super.onDestructiveMigration(db)
-                            CoroutineScope(Dispatchers.IO).launch {
-                                seedInitialData(force = true)
-                            }
-                        }
-
+                        // The marketplace shows real records only. Older versions inserted demo rows on every
+                        // launch, so remove exactly those rows from phones that already have them.
                         override fun onOpen(db: SupportSQLiteDatabase) {
                             super.onOpen(db)
-                            if (!hasSeededInProcess) {
-                                CoroutineScope(Dispatchers.IO).launch {
-                                    seedInitialData(force = false)
-                                }
-                            }
-                        }
-
-                        private suspend fun seedInitialData(force: Boolean) {
-                            seedMutex.withLock {
-                                if (!force && hasSeededInProcess) return
-                                val dao = INSTANCE?.dao() ?: return
-                                dao.insertUsers(SeedData.users)
-                                dao.insertAgencies(SeedData.agencies)
-                                dao.insertProperties(SeedData.properties)
-                                dao.insertFlatmates(SeedData.flatmateListings)
-                                dao.insertRequirements(SeedData.requirements)
-                                dao.insertEnquiries(SeedData.enquiries)
-                                dao.insertSiteVisits(SeedData.siteVisits)
-                                dao.insertCollaborations(SeedData.collaborations)
-                                dao.insertNotifications(SeedData.notifications)
-                                dao.insertReports(SeedData.reports)
-                                dao.insertAuditLogs(SeedData.auditLogs)
-                                hasSeededInProcess = true
-                            }
+                            DemoDataCleanup.removeDemoRows(db)
                         }
                     })
                     .build()
