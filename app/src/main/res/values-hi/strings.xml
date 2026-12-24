@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">प्रॉपसेतु (PropSetu)</string>
+    <string name="hero_headline">अपने व्यवसाय या परिवार के लिए सही जगह चुनें।</string>
+    <string name="hero_subheadline">पूरे भारत में ऑफिस, दुकान, शोरूम, गोदाम, फ्लैट, घर और पीजी खोजें। सत्यापित ब्रोकरों से सीधे जुड़ें।</string>
+    <string name="cloud_sync_notice">क्लाउड सिंक सक्रिय: Google से साइन इन। आपकी प्रोफ़ाइल, सेव प्रॉपर्टी, लिस्टिंग, ड्राफ्ट, आवश्यकताएँ और पूछताछ सुरक्षित रूप से सिंक होती हैं।</string>
+    <string name="payments_disabled_notice">नियम और मूल्य तय होने तक पेमेंट और सब्सक्रिप्शन अभी बंद हैं।</string>
+    <string name="nav_home">होम</string>
+    <string name="nav_explore">खोजें</string>
+    <string name="nav_flatmates">फ्लैटमेट्स</string>
+    <string name="nav_account">खाता</string>
+    <string name="sign_in_title">PropSetu में साइन इन करें</string>
+    <string name="sign_in_subtitle">भारत के ब्रोकर, एजेंसी और व्यवसाय मालिकों के लिए सरल और भरोसेमंद प्रॉपर्टी नेटवर्क।</string>
+    <string name="continue_with_google">Google से जारी रखें</string>
+    <string name="sign_out">साइन आउट</string>
+    <string name="language_label">भाषा / Language</string>
+    <string name="import_assistant_title">एडमिन व्हाट्सऐप और बल्क इम्पोर्ट</string>
+    <string name="import_compliance_notice">केवल एडमिन के लिए इम्पोर्ट कतार। मालिक या ब्रोकर द्वारा नई उपलब्धता और संपर्क/फोटो अनुमति की पुष्टि होने तक पुराने संदेश छिपे रहते हैं।</string>
+</resources>

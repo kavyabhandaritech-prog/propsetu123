@@ -1,0 +1,402 @@
+// ============================================================================
+// PROPOSED — NOT DEPLOYED.
+// Requires explicit user approval before copying to /firestore.rules or deploying.
+//
+// Firebase Project: gen-lang-client-0268463095
+// Named Database:   ai-studio-android-propsetu-43dfcb64-c823-48ae-95e1-22f1ecea34ce
+// Preserved Admin:  /admins/gkow9EfO5cOR4uv9zSvJXY05CYk1
+//
+// Key Enhancements over current /firestore.rules:
+// 1. Separate /super_admins/{uid} collection for infrastructure/developer controls.
+//    Normal marketplace admins (/admins/{uid}) CANNOT read/modify /app_config/**.
+// 2. Protected /app_config/{docId} collection (Super Admin only).
+// 3. Multi-capability profile fields on /users/{userId}:
+//    - approvedCapabilities (server/admin-only immutable on client self-update)
+//    - pendingCapabilities (non-privileged self-selectable only; never ADMIN/SUPER_ADMIN)
+//    - activeWorkspace (cannot be ADMIN unless verified in /admins/{uid})
+//    - capabilityStatus (immutable on client self-update; defaults ACTIVE)
+//    - agencyId (immutable on client self-update; admin/agency-owner assigned)
+// 4. Strict agency isolation on /agencies/{agencyId} and agency-scoped enquiry checks.
+// 5. Public-safe catalog views (/public_properties, /public_flatmate_listings)
+//    optional read-only projections with admin/server writes so guest browsing never
+//    exposes owner/poster PII.
+// 6. Preserves all existing owner-only property writes, poster-only flatmate writes,
+//    admin-only whatsapp_import_candidates, and default-deny catch-all.
+// ============================================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Helper Functions ----------
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Existing marketplace administrator allowlist (preserved UID doc IDs)
+    function isAdmin() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Infrastructure / developer allowlist (strictly separate from marketplace admin)
+    function isSuperAdmin() {
+      return isSignedIn() &&
+             exists(/databases/$(database)/documents/super_admins/$(request.auth.uid));
+    }
+
+    function allowedSelfSelectableRoles() {
+      return ['TENANT', 'OWNER', 'BROKER', 'AGENCY', 'FLATMATE_SEEKER', 'PG_HOSTEL_OPERATOR'];
+    }
+
+    function allowedSelfSelectableCapabilities() {
+      return [
+        'TENANT_SEEKER',
+        'FLATMATE_SEEKER',
+        'PROPERTY_OWNER',
+        'FLATMATE_POSTER',
+        'PG_HOSTEL_OPERATOR',
+        'BROKER_AGENCY'
+      ];
+    }
+
+    function hasNoPrivilegedCapabilities(caps) {
+      return caps is list &&
+             caps.size() <= 6 &&
+             !('ADMINISTRATOR' in caps) &&
+             !('SUPER_ADMIN' in caps) &&
+             caps.hasOnly(allowedSelfSelectableCapabilities());
+    }
+
+    function isValidWorkspaceName(ws) {
+      return ws is string && ws in [
+        'TENANT',
+        'FLATMATE_SEEKER',
+        'FLATMATE_POSTER',
+        'OWNER',
+        'PG_OPERATOR',
+        'BROKER',
+        'AGENCY',
+        'ADMIN'
+      ];
+    }
+
+    function isValidCapabilityStatus(status) {
+      return status is string && status in ['ACTIVE', 'PENDING_APPROVAL', 'SUSPENDED', 'REVOKED'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+             data.role is string && data.role in ['TENANT', 'OWNER', 'BROKER', 'AGENCY', 'FLATMATE_SEEKER', 'PG_HOSTEL_OPERATOR', 'ADMIN'] &&
+             data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+             data.state is string && data.state.size() >= 1 && data.state.size() <= 80 &&
+             data.verificationStatus is string && data.verificationStatus in ['PENDING', 'VERIFIED', 'REJECTED'] &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 20)) &&
+             (!('companyOrAgencyName' in data) || (data.companyOrAgencyName is string && data.companyOrAgencyName.size() <= 120)) &&
+             (!('agencyId' in data) || (data.agencyId is string && data.agencyId.size() <= 128)) &&
+             (!('reraNumber' in data) || (data.reraNumber is string && data.reraNumber.size() <= 80)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+             (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage in ['en', 'hi'])) &&
+             (!('onboardingCompleted' in data) || data.onboardingCompleted is bool) &&
+             (!('approvedCapabilities' in data) || hasNoPrivilegedCapabilities(data.approvedCapabilities)) &&
+             (!('pendingCapabilities' in data) || hasNoPrivilegedCapabilities(data.pendingCapabilities)) &&
+             (!('activeWorkspace' in data) || isValidWorkspaceName(data.activeWorkspace)) &&
+             (!('capabilityStatus' in data) || isValidCapabilityStatus(data.capabilityStatus)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isAgencyMember(agencyId) {
+      return isSignedIn() &&
+             agencyId is string &&
+             agencyId.size() >= 1 &&
+             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.agencyId == agencyId &&
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'AGENCY';
+    }
+
+    // ---------- 0. Privileged Allowlists & Infrastructure Config ----------
+
+    // Marketplace Administrators (read own doc only; never listable or client-writable)
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Super Administrators / Developers (strictly server/console-managed)
+    match /super_admins/{superAdminId} {
+      allow get: if isSignedIn() && isValidId(superAdminId) && request.auth.uid == superAdminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // Application / Firebase / Deployment Configuration (NEVER readable by ordinary users or normal admins)
+    match /app_config/{docId} {
+      allow get, list: if isSuperAdmin();
+      allow create, update, delete: if isSuperAdmin();
+    }
+
+    // ---------- 1. User Profiles & Multi-Capability Workspaces ----------
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'fullName', 'role', 'city', 'state', 'verificationStatus', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'fullName', 'email', 'phone', 'role',
+                         'companyOrAgencyName', 'agencyId', 'city', 'state', 'reraNumber', 'bio',
+                         'verificationStatus', 'preferredLanguage', 'onboardingCompleted',
+                         'approvedCapabilities', 'pendingCapabilities', 'activeWorkspace', 'capabilityStatus',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       (
+                         isAdmin() || (
+                           incoming().role in allowedSelfSelectableRoles() &&
+                           incoming().verificationStatus == 'PENDING' &&
+                           (!('agencyId' in incoming()) || incoming().agencyId == '') &&
+                           (!('capabilityStatus' in incoming()) || incoming().capabilityStatus in ['ACTIVE', 'PENDING_APPROVAL']) &&
+                           // Client cannot self-approve professional roles requiring verification
+                           (!('approvedCapabilities' in incoming()) ||
+                             (!('PG_HOSTEL_OPERATOR' in incoming().approvedCapabilities) &&
+                              !('BROKER_AGENCY' in incoming().approvedCapabilities))) &&
+                           (!('activeWorkspace' in incoming()) || incoming().activeWorkspace != 'ADMIN')
+                         )
+                       );
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() || (
+                           isOwner(userId) &&
+                           incoming().role in allowedSelfSelectableRoles() &&
+                           incoming().verificationStatus == existing().verificationStatus &&
+                           incoming().get('agencyId', '') == existing().get('agencyId', '') &&
+                           incoming().get('capabilityStatus', 'ACTIVE') == existing().get('capabilityStatus', 'ACTIVE') &&
+                           // Clients cannot self-grant approvedCapabilities; they may only request via pendingCapabilities
+                           incoming().get('approvedCapabilities', []) == existing().get('approvedCapabilities', []) &&
+                           (!('activeWorkspace' in incoming()) || incoming().activeWorkspace != 'ADMIN') &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'fullName', 'email', 'phone', 'role',
+                             'companyOrAgencyName', 'city', 'state', 'reraNumber', 'bio',
+                             'preferredLanguage', 'onboardingCompleted',
+                             'pendingCapabilities', 'activeWorkspace', 'updatedAt'
+                           ])
+                         )
+                       );
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Private per-user subcollections (saved_properties, listing_drafts, requirements, enquiries,
+      // site_visits, reports, import_batches, property_import_records, lease_records, audit_logs)
+      // remain identical to existing /firestore.rules with owner/admin isolation.
+      match /saved_properties/{propertyId} {
+        allow get, list: if isOwner(userId);
+        allow create, update, delete: if isOwner(userId) && isValidId(propertyId);
+      }
+
+      match /listing_drafts/{draftId} {
+        allow get, list: if isOwner(userId);
+        allow create, update, delete: if isOwner(userId) && isValidId(draftId);
+      }
+
+      match /requirements/{reqId} {
+        allow get, list: if isOwner(userId);
+        allow create, update, delete: if isOwner(userId) && isValidId(reqId);
+      }
+
+      match /enquiries/{enquiryId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidId(enquiryId) && incoming().userId == request.auth.uid;
+        allow update: if isValidId(enquiryId) && (isOwner(userId) || isAdmin());
+        allow delete: if isOwner(userId) && isValidId(enquiryId);
+      }
+
+      match /site_visits/{visitId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create, update, delete: if isOwner(userId) && isValidId(visitId);
+      }
+
+      match /reports/{reportId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidId(reportId) && incoming().status == 'OPEN';
+        allow update: if isAdmin() && isValidId(reportId);
+        allow delete: if isOwner(userId) && isValidId(reportId);
+      }
+
+      match /import_batches/{batchId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create, update, delete: if (isOwner(userId) || isAdmin()) && isValidId(batchId);
+      }
+
+      match /property_import_records/{recordId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidId(recordId) && incoming().status in ['EXTRACTED', 'PRIVATE_DRAFT'];
+        allow update: if isValidId(recordId) && (isOwner(userId) || isAdmin());
+        allow delete: if isOwner(userId) && isValidId(recordId);
+      }
+
+      match /lease_records/{leaseId} {
+        allow get, list: if isOwner(userId);
+        allow create, update, delete: if isOwner(userId) && isValidId(leaseId);
+      }
+
+      match /audit_logs/{logId} {
+        allow get, list: if isOwner(userId) || isAdmin();
+        allow create: if isOwner(userId) && isValidId(logId) && incoming().actorUserId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- 2. Agencies (strictly isolated per agency owner/manager & admin) ----------
+
+    match /agencies/{agencyId} {
+      allow get: if isSignedIn() && isValidId(agencyId) &&
+                    (existing().ownerUserId == request.auth.uid || isAgencyMember(agencyId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerUserId == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(agencyId) &&
+                       incoming().ownerUserId == request.auth.uid &&
+                       incoming().verificationStatus == 'PENDING';
+      allow update: if isSignedIn() && isValidId(agencyId) && (
+                       isAdmin() || (
+                         existing().ownerUserId == request.auth.uid &&
+                         incoming().ownerUserId == existing().ownerUserId &&
+                         incoming().verificationStatus == existing().verificationStatus
+                       )
+                     );
+      allow delete: if isAdmin() && isValidId(agencyId);
+    }
+
+    // ---------- 3. Property Listings (Owner-only or same-agency manager writes) ----------
+
+    match /properties/{propertyId} {
+      allow get: if isSignedIn() && isValidId(propertyId) &&
+                    (existing().ownerUid == request.auth.uid ||
+                     isAgencyMember(existing().get('agencyId', '')) ||
+                     existing().listingStatus == 'ACTIVE' ||
+                     isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.ownerUid == request.auth.uid ||
+                      resource.data.listingStatus == 'ACTIVE' ||
+                      isAdmin());
+      allow create: if isSignedIn() && isValidId(propertyId) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       (isAdmin() || (incoming().verifiedBroker == false && incoming().authorizationStatus != 'EXCLUSIVE_MANDATE'));
+      allow update: if isSignedIn() && isValidId(propertyId) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().ownerUid == request.auth.uid &&
+                          incoming().verifiedBroker == existing().verifiedBroker) ||
+                         (isAgencyMember(existing().get('agencyId', '')) &&
+                          incoming().get('agencyId', '') == existing().get('agencyId', '') &&
+                          incoming().verifiedBroker == existing().verifiedBroker)
+                       );
+      allow delete: if isSignedIn() && isValidId(propertyId) &&
+                       (existing().ownerUid == request.auth.uid || isAdmin());
+
+      match /passport_events/{eventId} {
+        allow get, list: if isSignedIn() && isValidId(propertyId) && isValidId(eventId);
+        allow create: if isSignedIn() && isValidId(propertyId) && isValidId(eventId) &&
+                         get(/databases/$(database)/documents/properties/$(propertyId)).data.ownerUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- 4. Flatmate & Shared Room Listings (Poster-only writes) ----------
+
+    match /flatmate_listings/{flatmateId} {
+      allow get: if isSignedIn() && isValidId(flatmateId) &&
+                    (existing().posterUid == request.auth.uid || existing().status == 'ACTIVE' || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.posterUid == request.auth.uid ||
+                      resource.data.status == 'ACTIVE' ||
+                      isAdmin());
+      allow create: if isSignedIn() && isValidId(flatmateId) &&
+                       incoming().posterUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(flatmateId) &&
+                       incoming().posterUid == existing().posterUid &&
+                       incoming().createdAt == existing().createdAt &&
+                       (existing().posterUid == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(flatmateId) &&
+                       (existing().posterUid == request.auth.uid || isAdmin());
+    }
+
+    // ---------- 5. Optional Public-Safe Catalog Projections (no PII) ----------
+
+    match /public_properties/{propertyId} {
+      allow get, list: if true;
+      allow write: if isAdmin();
+    }
+
+    match /public_flatmate_listings/{flatmateId} {
+      allow get, list: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---------- 6. Broker Collaborations (participants only) ----------
+
+    match /collaborations/{collabId} {
+      allow get: if isSignedIn() && isValidId(collabId) &&
+                    (request.auth.uid in existing().participantUids || isAdmin());
+      allow list: if isSignedIn() &&
+                     (request.auth.uid in resource.data.participantUids || isAdmin());
+      allow create: if isSignedIn() && isValidId(collabId) &&
+                       incoming().partnerBrokerUid == request.auth.uid &&
+                       (request.auth.uid in incoming().participantUids) &&
+                       incoming().status == 'PENDING' &&
+                       incoming().clientInfoShared == false;
+      allow update: if isSignedIn() && isValidId(collabId) &&
+                       (request.auth.uid in existing().participantUids) &&
+                       existing().status != 'COMPLETED' &&
+                       existing().status != 'DECLINED' &&
+                       incoming().participantUids == existing().participantUids &&
+                       incoming().listingBrokerUid == existing().listingBrokerUid &&
+                       incoming().partnerBrokerUid == existing().partnerBrokerUid &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // ---------- 7. Admin-Only WhatsApp CSV Import Candidates ----------
+
+    match /whatsapp_import_candidates/{candidateId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin() && isValidId(candidateId) &&
+                       incoming().importedByUserId == request.auth.uid &&
+                       incoming().reviewStatus != 'VERIFIED' &&
+                       incoming().convertedPropertyId == '';
+      allow update: if isAdmin() && isValidId(candidateId) &&
+                       incoming().batchId == existing().batchId &&
+                       incoming().rawMessageText == existing().rawMessageText &&
+                       incoming().importedByUserId == existing().importedByUserId &&
+                       incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(candidateId);
+    }
+  }
+}

@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">PropSetu</string>
+    <string name="hero_headline">Find Homes, Flats, PGs &amp; Flatmates Across India.</string>
+    <string name="hero_subheadline">Discover 1RK–4BHK apartments, independent houses, single &amp; shared rooms, hostels, co-living, and compatible flatmates — plus a dedicated Commercial vertical.</string>
+    <string name="cloud_sync_notice">Cloud Sync Active: Signed in with Google. Your profile, saved homes, flatmate posts, listings, drafts, requirements, and enquiries sync securely via Firebase.</string>
+    <string name="payments_disabled_notice">Subscriptions &amp; payments are currently disabled until pricing and regulatory terms are finalized.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_explore">Find Home</string>
+    <string name="nav_flatmates">Flatmates</string>
+    <string name="nav_account">Account</string>
+    <string name="sign_in_title">Sign in to PropSetu</string>
+    <string name="sign_in_subtitle">India\'s trustworthy rental network for renters, property owners, flatmates, PG operators, brokers &amp; agencies.</string>
+    <string name="continue_with_google">Continue with Google</string>
+    <string name="sign_out">Sign Out</string>
+    <string name="language_label">Language / भाषा</string>
+    <string name="import_assistant_title">Admin WhatsApp &amp; Bulk Import</string>
+    <string name="import_compliance_notice">Admin-only import queue. Historical messages stay hidden until owner or broker confirms fresh availability and contact/photo consent.</string>
+</resources>

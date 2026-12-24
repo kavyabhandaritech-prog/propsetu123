@@ -1,0 +1,107 @@
+// PROPOSED ADDITION ONLY — NOT DEPLOYED AND NOT APPLIED TO firestore.rules YET.
+// Requires explicit user approval before merging into firestore.rules and running DeployRules.
+//
+// Purpose: Enable zero-friction read-only guest discovery via separate public-safe projections
+// (`public_properties` and `public_flatmate_listings`) without weakening or exposing any private
+// collections (`properties`, `flatmate_listings`, `users`, `whatsapp_import_candidates`, `admins`).
+
+/*
+Add inside `match /databases/{database}/documents { ... }` of firestore.rules:
+
+    function isValidPublicProperty(data) {
+      return data.title is string && data.title.size() >= 5 && data.title.size() <= 150 &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 2000 &&
+             data.state is string && data.state.size() >= 1 && data.state.size() <= 80 &&
+             data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+             data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 120 &&
+             data.pinCode is string && data.pinCode.size() == 6 &&
+             data.carpetAreaSqFt is int && data.carpetAreaSqFt >= 1 && data.carpetAreaSqFt <= 10000000 &&
+             data.builtUpAreaSqFt is int && data.builtUpAreaSqFt >= 1 && data.builtUpAreaSqFt <= 10000000 &&
+             data.monthlyRentInr is int && data.monthlyRentInr >= 1 && data.monthlyRentInr <= 1000000000 &&
+             data.securityDepositInr is int && data.securityDepositInr >= 0 && data.securityDepositInr <= 5000000000 &&
+             data.maintenanceInr is int && data.maintenanceInr >= 0 && data.maintenanceInr <= 100000000 &&
+             (!('floorLabel' in data) || (data.floorLabel is string && data.floorLabel.size() <= 80)) &&
+             data.furnishingStatus is string && data.furnishingStatus.size() >= 1 && data.furnishingStatus.size() <= 40 &&
+             data.parkingSpaces is int && data.parkingSpaces >= 0 && data.parkingSpaces <= 10000 &&
+             (!('possessionDate' in data) || (data.possessionDate is string && data.possessionDate.size() <= 80)) &&
+             (!('brokerageTerms' in data) || (data.brokerageTerms is string && data.brokerageTerms.size() <= 200)) &&
+             (!('amenitiesCsv' in data) || (data.amenitiesCsv is string && data.amenitiesCsv.size() <= 500)) &&
+             (!('photoRefsCsv' in data) || (data.photoRefsCsv is string && data.photoRefsCsv.size() <= 2000)) &&
+             (!('bhkType' in data) || (data.bhkType is string && data.bhkType.size() <= 40)) &&
+             (!('bathrooms' in data) || (data.bathrooms is int && data.bathrooms >= 0 && data.bathrooms <= 50)) &&
+             (!('occupancyType' in data) || (data.occupancyType is string && data.occupancyType.size() <= 60)) &&
+             (!('roomSharingType' in data) || (data.roomSharingType is string && data.roomSharingType.size() <= 60)) &&
+             (!('hasAc' in data) || data.hasAc is bool) &&
+             (!('hasKitchen' in data) || data.hasKitchen is bool) &&
+             (!('tenantPreference' in data) || (data.tenantPreference is string && data.tenantPreference.size() <= 300)) &&
+             data.authorizationStatus is string && data.authorizationStatus in ['OWNER_AUTHORIZED', 'EXCLUSIVE_MANDATE', 'DIRECT_BROKER'] &&
+             data.verifiedBroker is bool &&
+             data.listingStatus == 'ACTIVE' &&
+             data.availabilityConfirmedAt is timestamp && data.availabilityConfirmedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isSourcePropertyPublicEligible(propertyId) {
+      let src = get(/databases/$(database)/documents/properties/$(propertyId)).data;
+      return src.listingStatus == 'ACTIVE' &&
+             (!('historicalStatus' in src) || src.historicalStatus != 'HISTORICAL');
+    }
+
+    function isValidPublicFlatmateListing(data) {
+      return (!('posterRoleLabel' in data) || (data.posterRoleLabel is string && data.posterRoleLabel.size() <= 120)) &&
+             data.listingIntent is string && data.listingIntent in ['LOOKING_FOR_FLATMATE', 'LOOKING_FOR_ROOM', 'REPLACEMENT_TENANT', 'SHARING_PARTNER'] &&
+             data.title is string && data.title.size() >= 5 && data.title.size() <= 150 &&
+             data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+             data.state is string && data.state.size() >= 1 && data.state.size() <= 80 &&
+             data.locality is string && data.locality.size() >= 1 && data.locality.size() <= 120 &&
+             data.bhkConfiguration is string && data.bhkConfiguration.size() >= 1 && data.bhkConfiguration.size() <= 40 &&
+             data.roomType is string && data.roomType.size() >= 1 && data.roomType.size() <= 40 &&
+             data.occupancyType is string && data.occupancyType.size() >= 1 && data.occupancyType.size() <= 60 &&
+             data.furnishingStatus is string && data.furnishingStatus.size() >= 1 && data.furnishingStatus.size() <= 40 &&
+             data.rentPerPersonInr is int && data.rentPerPersonInr >= 1 && data.rentPerPersonInr <= 10000000 &&
+             data.depositPerPersonInr is int && data.depositPerPersonInr >= 0 && data.depositPerPersonInr <= 100000000 &&
+             (!('maintenancePerPersonInr' in data) || (data.maintenancePerPersonInr is int && data.maintenancePerPersonInr >= 0 && data.maintenancePerPersonInr <= 1000000)) &&
+             (!('brokerageNote' in data) || (data.brokerageNote is string && data.brokerageNote.size() <= 120)) &&
+             (!('moveInDate' in data) || (data.moveInDate is string && data.moveInDate.size() <= 80)) &&
+             (!('existingOccupantsCount' in data) || (data.existingOccupantsCount is int && data.existingOccupantsCount >= 0 && data.existingOccupantsCount <= 20)) &&
+             (!('amenitiesCsv' in data) || (data.amenitiesCsv is string && data.amenitiesCsv.size() <= 500)) &&
+             (!('houseRules' in data) || (data.houseRules is string && data.houseRules.size() <= 500)) &&
+             (!('lifestylePreferences' in data) || (data.lifestylePreferences is string && data.lifestylePreferences.size() <= 400)) &&
+             (!('preferredCompatibilityNotes' in data) || (data.preferredCompatibilityNotes is string && data.preferredCompatibilityNotes.size() <= 600)) &&
+             data.status == 'ACTIVE' &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // 6. Public Read-Only Active Property Catalog (Zero PII: no ownerUid, address, phone, email, brokerName, or WhatsApp info)
+    match /public_properties/{propertyId} {
+      allow get: if isValidId(propertyId) && existing().listingStatus == 'ACTIVE';
+      allow list: if resource.data.listingStatus == 'ACTIVE';
+      allow create, update: if isSignedIn() &&
+                               isValidId(propertyId) &&
+                               isValidPublicProperty(incoming()) &&
+                               incoming().keys().hasAll(['title', 'category', 'description', 'state', 'city', 'locality', 'pinCode', 'carpetAreaSqFt', 'builtUpAreaSqFt', 'monthlyRentInr', 'securityDepositInr', 'maintenanceInr', 'furnishingStatus', 'parkingSpaces', 'authorizationStatus', 'verifiedBroker', 'listingStatus', 'availabilityConfirmedAt', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['title', 'category', 'description', 'state', 'city', 'locality', 'pinCode', 'carpetAreaSqFt', 'builtUpAreaSqFt', 'monthlyRentInr', 'securityDepositInr', 'maintenanceInr', 'floorLabel', 'furnishingStatus', 'parkingSpaces', 'possessionDate', 'brokerageTerms', 'amenitiesCsv', 'photoRefsCsv', 'bhkType', 'bathrooms', 'occupancyType', 'roomSharingType', 'hasAc', 'hasKitchen', 'tenantPreference', 'authorizationStatus', 'verifiedBroker', 'listingStatus', 'availabilityConfirmedAt', 'updatedAt']) &&
+                               isSourcePropertyPublicEligible(propertyId) &&
+                               (isAdmin() || get(/databases/$(database)/documents/properties/$(propertyId)).data.ownerUid == request.auth.uid);
+      allow delete: if isSignedIn() &&
+                       isValidId(propertyId) &&
+                       (isAdmin() || get(/databases/$(database)/documents/properties/$(propertyId)).data.ownerUid == request.auth.uid);
+    }
+
+    // 7. Public Read-Only Active Flatmate Catalog (Zero PII: no posterUid, posterName, phone, email, or WhatsApp info)
+    match /public_flatmate_listings/{flatmateId} {
+      allow get: if isValidId(flatmateId) && existing().status == 'ACTIVE';
+      allow list: if resource.data.status == 'ACTIVE';
+      allow create, update: if isSignedIn() &&
+                               isValidId(flatmateId) &&
+                               isValidPublicFlatmateListing(incoming()) &&
+                               incoming().keys().hasAll(['listingIntent', 'title', 'city', 'state', 'locality', 'bhkConfiguration', 'roomType', 'occupancyType', 'furnishingStatus', 'rentPerPersonInr', 'depositPerPersonInr', 'status', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['posterRoleLabel', 'listingIntent', 'title', 'city', 'state', 'locality', 'bhkConfiguration', 'roomType', 'occupancyType', 'furnishingStatus', 'rentPerPersonInr', 'depositPerPersonInr', 'maintenancePerPersonInr', 'brokerageNote', 'moveInDate', 'existingOccupantsCount', 'amenitiesCsv', 'houseRules', 'lifestylePreferences', 'preferredCompatibilityNotes', 'status', 'updatedAt']) &&
+                               get(/databases/$(database)/documents/flatmate_listings/$(flatmateId)).data.status == 'ACTIVE' &&
+                               (isAdmin() || get(/databases/$(database)/documents/flatmate_listings/$(flatmateId)).data.posterUid == request.auth.uid);
+      allow delete: if isSignedIn() &&
+                       isValidId(flatmateId) &&
+                       (isAdmin() || get(/databases/$(database)/documents/flatmate_listings/$(flatmateId)).data.posterUid == request.auth.uid);
+    }
+*/

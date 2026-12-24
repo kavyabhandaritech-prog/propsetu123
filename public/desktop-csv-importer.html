@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PropSetu Desktop WhatsApp CSV Importer (Admin Only)</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --border: #d9e0e8;
+      --text: #182230;
+      --muted: #5b6878;
+      --primary: #145ea8;
+      --primary-hover: #0e4a86;
+      --danger: #b42318;
+      --ok: #067647;
+      --warn-bg: #fff6e5;
+      --warn-border: #f0c36d;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    .container { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { margin: 0 0 6px; font-size: 24px; }
+    h2 { margin: 0 0 10px; font-size: 17px; }
+    .subtitle { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .banner {
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+    .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .stats { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); margin: 12px 0; }
+    .stat { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: #fafbfd; }
+    .stat .label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .stat .value { font-size: 20px; font-weight: 700; margin-top: 2px; }
+    label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 4px; color: var(--text); }
+    input[type="text"], input[type="password"], textarea {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      background: #fff;
+      color: var(--text);
+    }
+    textarea {
+      min-height: 210px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      resize: vertical;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+    button, .file-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--primary);
+      background: var(--primary);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover, .file-btn:hover { background: var(--primary-hover); }
+    button.secondary, .file-btn.secondary { background: #fff; color: var(--primary); }
+    button.secondary:hover, .file-btn.secondary:hover { background: #eef4fb; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+    .pill {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: #eef2f6;
+      color: var(--text);
+      margin: 2px 4px 2px 0;
+    }
+    .pill.ok { background: #dcfae6; color: var(--ok); }
+    .pill.err { background: #fee4e2; color: var(--danger); }
+    .muted { color: var(--muted); font-size: 12px; }
+    .error-text { color: var(--danger); font-size: 13px; margin-top: 8px; }
+    .ok-text { color: var(--ok); font-size: 13px; margin-top: 8px; font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px 6px; text-align: left; vertical-align: top; }
+    th { background: #f8fafc; font-weight: 700; position: sticky; top: 0; }
+    .table-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .progress-bar { width: 100%; height: 10px; background: #e6ecf2; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .progress-fill { height: 100%; width: 0%; background: var(--primary); transition: width 0.2s; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>PropSetu Desktop WhatsApp CSV Importer</h1>
+    <p class="subtitle">Admin-only desktop browser helper targeting the exact same named Firestore database and security rules as the PropSetu Android app.</p>
+
+    <div class="banner">
+      <strong>Privacy &amp; Safety Guarantee:</strong> Historical messages are <strong>never automatically published</strong>. Every imported record is staged in the Admin-only <code>whatsapp_import_candidates</code> collection with <code>availabilityConfirmed = false</code>, <code>detailsConfirmed = false</code>, <code>permissionConfirmed = false</code>, and <code>convertedPropertyId = ""</code>. Serve this file over <code>http://localhost</code> (e.g. <code>python3 -m http.server 8080</code>) for Google Sign-In.
+    </div>
+
+    <div class="card">
+      <h2>1. Firebase Connection &amp; Admin Sign-In</h2>
+      <p class="muted">Enter your Firebase Web App credentials from Firebase Console → Project Settings → Your apps (Web app). No secrets are stored in this file.</p>
+      <div class="grid">
+        <div>
+          <label for="cfgProjectId">Project ID</label>
+          <input id="cfgProjectId" type="text" value="gen-lang-client-0268463095" />
+        </div>
+        <div>
+          <label for="cfgDatabaseId">Named Firestore Database ID</label>
+          <input id="cfgDatabaseId" type="text" value="ai-studio-android-propsetu-43dfcb64-c823-48ae-95e1-22f1ecea34ce" />
+        </div>
+        <div>
+          <label for="cfgAuthDomain">Auth Domain</label>
+          <input id="cfgAuthDomain" type="text" value="gen-lang-client-0268463095.firebaseapp.com" />
+        </div>
+        <div>
+          <label for="cfgApiKey">Firebase Web API Key</label>
+          <input id="cfgApiKey" type="password" placeholder="AIza..." />
+        </div>
+        <div>
+          <label for="cfgAppId">Firebase Web App ID</label>
+          <input id="cfgAppId" type="text" placeholder="1:79155243889:web:..." />
+        </div>
+      </div>
+      <div class="row">
+        <button id="btnSignIn" type="button">Sign in with Google (Admin)</button>
+        <button id="btnSignOut" type="button" class="secondary hidden">Sign Out</button>
+        <span id="authStatus" class="muted">Not signed in (local preview still works without signing in).</span>
+      </div>
+      <div id="authError" class="error-text hidden"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Select or Paste CSV File</h2>
+      <div class="row" style="margin-top:0; margin-bottom:10px;">
+        <label class="file-btn" for="csvFileInput">Browse CSV File</label>
+        <input id="csvFileInput" type="file" accept=".csv,text/csv,text/plain" />
+        <button id="btnPreview" type="button" class="secondary">Parse &amp; Preview CSV</button>
+        <button id="btnClear" type="button" class="secondary">Clear</button>
+        <span id="fileNameLabel" class="muted">No file selected</span>
+      </div>
+      <label for="csvTextArea">Large CSV Text Area (supports native Ctrl+V / Cmd+V paste)</label>
+      <textarea id="csvTextArea" placeholder="posted_at,category,area_mentions,bhk_mentioned,rent_amount_inr_candidate,source_group,source_message_date,raw_message_text,availability_status,publishing_status,contact_permission_status,extraction_note"></textarea>
+      <div id="parseError" class="error-text hidden"></div>
+    </div>
+
+    <div id="previewCard" class="card hidden">
+      <h2>3. Preview, Column Validation &amp; Duplicate Check</h2>
+      <div class="stats" id="previewStats"></div>
+      <div id="detectedColsWrap"></div>
+      <div id="warningsWrap"></div>
+      <div class="row" style="align-items:center;">
+        <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;font-weight:500;">
+          <input id="chkSkipDuplicates" type="checkbox" checked />
+          <span>Skip flagged duplicates (keep first copy only)</span>
+        </label>
+      </div>
+      <div class="row">
+        <button id="btnImport" type="button" disabled>Confirm &amp; Import to Private Queue</button>
+        <button id="btnDeleteDuplicates" type="button" class="secondary hidden">Remove Flagged Duplicates from Firestore</button>
+        <span id="importHint" class="muted">Sign in as a verified /admins/{uid} user to import to Firestore.</span>
+      </div>
+      <div id="bulkPublishCard" class="hidden" style="margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;">
+        <div style="font-weight:700;font-size:14px;margin-bottom:4px;">4. One-Tap Bulk Publish Eligible Flats (Optional)</div>
+        <div class="muted" style="margin-bottom:8px;">Converts unconverted <code>AVAILABLE_PROPERTIES</code>, <code>FLATMATE_VACANCIES</code>, and <code>PG_AND_HOSTEL</code> with rent &gt; 0 into PropSetu listings. Strips Indian mobile numbers from public descriptions. Tenant requirements, flatmate seekers, duplicates, and rejected rows are never published as ads.</div>
+        <div style="display:grid;gap:6px;margin-bottom:8px;font-size:12px;">
+          <label style="display:flex;gap:6px;align-items:center;font-weight:500;margin:0;"><input id="bulkChkAvail" type="checkbox" /> Confirm current availability for this batch</label>
+          <label style="display:flex;gap:6px;align-items:center;font-weight:500;margin:0;"><input id="bulkChkDetails" type="checkbox" /> Confirm extracted details &amp; rent values are reviewed</label>
+          <label style="display:flex;gap:6px;align-items:center;font-weight:500;margin:0;"><input id="bulkChkPerm" type="checkbox" /> Confirm publishing permission from owners/brokers</label>
+          <label style="display:flex;gap:6px;align-items:center;font-weight:600;margin:4px 0 0;"><input id="bulkChkActive" type="checkbox" checked /> Publish as Public Live (ACTIVE — visible to all users). Uncheck for Draft only.</label>
+        </div>
+        <button id="btnBulkPublish" type="button" disabled>Bulk Convert Eligible Flats → Listings</button>
+      </div>
+      <div id="progressWrap" class="hidden">
+        <div id="progressLabel" class="muted" style="margin-top:8px;"></div>
+        <div class="progress-bar"><div id="progressFill" class="progress-fill"></div></div>
+      </div>
+      <div id="importResult" class="hidden"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Row</th>
+              <th>Date</th>
+              <th>Class</th>
+              <th>Status</th>
+              <th>BHK / Rent</th>
+              <th>City / Locality</th>
+              <th>Message Preview</th>
+            </tr>
+          </thead>
+          <tbody id="previewBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, getDocs, collection, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const INDIAN_MOBILE_RE = /(?<!\d)(?:\+?91[\s\-]?)?([6-9]\d{4}[\s\-]?\d{5})(?!\d)/g;
+    const MEDIA_MARKER_RE = /<\s*media omitted\s*>|image omitted|video omitted|document omitted/gi;
+    const GROUP_SPAM = [
+      "whatsapp.com/channel/", "chat.whatsapp.com/", "latest flat group links",
+      "latest flat & flatmates group links", "latest group & community links",
+      "please follow the channel for latest group links", "flats / flatmates / pg searching groups"
+    ];
+    const SYSTEM_NOISE = [
+      "messages and calls are end-to-end encrypted", "this message was deleted",
+      "you deleted this message", "joined using this group's invite link",
+      "changed the subject", "changed this group's icon"
+    ];
+    const MUMBAI_HINTS = [
+      "vile parle","juhu","santacruz","andheri","bandra","powai","lower parel","malad",
+      "goregaon","kandivali","borivali","chembur","worli","dadar","bkc","marol",
+      "chakala","jb nagar","saki naka","midc","mahim","girgaon","wadala","kalina",
+      "dahisar","kurla","ghatkopar","versova","lokhandwala","oshiwara","jogeshwari",
+      "sion","chunabhatti","prabhadevi","ram mandir","gundavali","dn nagar","mumbai"
+    ];
+
+    let fbApp = null, fbAuth = null, fbDb = null, currentUser = null, isVerifiedAdmin = false;
+    let currentFileName = "desktop_paste.csv";
+    let currentPreview = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function showError(id, msg) {
+      const el = $(id);
+      if (!msg) { el.classList.add("hidden"); el.textContent = ""; return; }
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
+    async function sha256Hex(str) {
+      const data = new TextEncoder().encode(str);
+      const buf = await crypto.subtle.digest("SHA-256", data);
+      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function parseRfc4180Csv(input) {
+      const rows = [];
+      let row = [], cell = "", inQuotes = false;
+      const s = input.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      for (let i = 0; i < s.length; i++) {
+        const ch = s[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (s[i + 1] === '"') { cell += '"'; i++; }
+            else inQuotes = false;
+          } else cell += ch;
+        } else {
+          if (ch === '"') inQuotes = true;
+          else if (ch === ',') { row.push(cell); cell = ""; }
+          else if (ch === '\n') { row.push(cell); cell = ""; rows.push(row); row = []; }
+          else cell += ch;
+        }
+      }
+      if (cell.length > 0 || row.length > 0) { row.push(cell); rows.push(row); }
+      return rows.filter((r) => r.some((c) => c.trim().length > 0));
+    }
+
+    function parseInr(raw) {
+      if (!raw) return 0;
+      const lower = String(raw).toLowerCase().replace(/,/g, "").trim();
+      const m = lower.match(/(\d+(?:\.\d+)?)/);
+      if (!m) return 0;
+      const num = parseFloat(m[1]);
+      if (Number.isNaN(num)) return 0;
+      if (/cr|crore/.test(lower)) return Math.round(num * 10000000);
+      if (/lac|lakh|\d\s*l\b/.test(lower)) return Math.round(num * 100000);
+      if (/\d\s*k\b/.test(lower)) return Math.round(num * 1000);
+      return Math.round(num);
+    }
+
+    function extractRentFromText(raw) {
+      const rangeRe = /(?:rent|kiraya|kiraye|budget|charges|tariff|double occupancy|single occupancy|\/mo)[^0-9]{0,24}(?:upto\s*)?(?:rs\.?|₹|inr)?\s*(\d+(?:\.\d+)?)\s*(?:[–\-]|to)\s*(?:rs\.?|₹|inr)?\s*\d+(?:\.\d+)?\s*(cr|crore|lac|lakh|l|k)\b/i;
+      const rm = raw.match(rangeRe);
+      if (rm) {
+        const val = parseInr(rm[1] + rm[2]);
+        if (val >= 1000) return val;
+      }
+      const m = raw.match(/(?:rent|kiraya|kiraye|budget|charges|tariff|double occupancy|single occupancy|\/mo)[^0-9]{0,24}(?:upto\s*)?(?:rs\.?|₹|inr)?\s*([\d,]+(?:\.\d+)?\s*(?:cr|crore|lac|lakh|l|k)?)\b/i);
+      if (m) {
+        const val = parseInr(m[1]);
+        if (val >= 1000) return val;
+      }
+      const fb = raw.match(/(?:₹|rs\.?)\s*(\d+(?:\.\d+)?\s*(?:lac|lakh|l|k))\b/i);
+      if (fb) {
+        const val = parseInr(fb[1]);
+        if (val >= 1000) return val;
+      }
+      return 0;
+    }
+
+    function classifyMessage(raw) {
+      const stripped = raw.replace(MEDIA_MARKER_RE, " ").replace(/\s+/g, " ").trim();
+      const lower = stripped.toLowerCase();
+      if (lower.length < 10 || SYSTEM_NOISE.some((p) => lower.includes(p)) || GROUP_SPAM.some((p) => lower.includes(p))) {
+        return ["OTHER_IRRELEVANT", 92];
+      }
+      const signals = ["bhk","1rk","1 rk","2 rk","studio","flat","apartment","house","villa","room","pg","p.g.","paying guest","hostel","co-living","coliving","flatmate","roommate","rent","deposit","budget","furnished","sqft","sq.ft","sft","broker","brokerage","kiraya","replacement","sharing","occupancy","occupied"];
+      if (!signals.some((s) => lower.includes(s))) return ["OTHER_IRRELEVANT", 90];
+      if (["pg "," pg","p.g.","paying guest","hostel","co-living","coliving","meals included","food included","twin sharing","double sharing","triple sharing","girls pg","boys pg"].some((s) => lower.includes(s))) {
+        return ["PG_AND_HOSTEL", 88];
+      }
+      const hasFm = ["flatmate","roommate","sharing partner","replacement"].some((s) => lower.includes(s));
+      const isVac = ["vacant","vacancy","available in","pre-occupied","preoccupied","room available in","1 room in","one room in","occupied flat","replacement needed","replacement required","in 2bhk","in 3bhk","in 2 bhk","in 3 bhk","in my flat","in our flat","need female flatmate","need male flatmate","looking for female flatmate","looking for male flatmate"].some((s) => lower.includes(s));
+      const isSeek = ["i am looking for","i'm looking for","i’m looking for","im looking for","we are looking for","seeking a flatmate","looking for a room","looking for room","looking for shared","team up","buddy up","need a room","want a room","my budget is","shifting to","moving to"].some((s) => lower.includes(s));
+      if (hasFm || lower.includes("single room") || lower.includes("shared room")) {
+        if (isSeek && !lower.includes("pre-occupied") && !lower.includes("preoccupied") && !lower.includes("room available")) return ["LOOKING_FOR_FLATMATES", 84];
+        if (hasFm && (isVac || lower.includes("rent") || lower.includes("deposit"))) return ["FLATMATE_VACANCIES", 85];
+        return hasFm ? ["LOOKING_FOR_FLATMATES", 78] : ["FLATMATE_VACANCIES", 76];
+      }
+      const isTenant = ["looking for","wanted","needed","required","requirement","chahiye","searching for","tenant looking","family looking","bachelor looking"].some((s) => lower.includes(s));
+      const isAvail = ["available for rent","available immediately","for rent","to let","to-let","ready to move","vacant","direct owner","flat available","house available"].some((s) => lower.includes(s));
+      if (isTenant && !isAvail) return ["TENANT_REQUIREMENTS", 84];
+      return ["AVAILABLE_PROPERTIES", 82];
+    }
+
+    function inferSafeBhk(hint, body) {
+      const lb = body.toLowerCase();
+      const hasHalf = /(?:[123]\.5\s*bhk|\.5\s+in\s+1\.5)/.test(lb);
+      const hasTrue5 = /(?<!\.)\b5\s*bhk\b/.test(lb);
+      const cleanHint = (hint.includes("5") && hasHalf && !hasTrue5) ? "" : hint.toLowerCase();
+      if (/\b3\.5\s*bhk\b/.test(lb)) return "BHK_3";
+      if (/\b2\.5\s*bhk\b/.test(lb)) return "BHK_2";
+      if (/\b1\.5\s*bhk\b/.test(lb) && !lb.includes("1.5/2.5")) return "BHK_1";
+      if (cleanHint.includes("4") || cleanHint.includes("5") || hasTrue5 || /\b4\s*\+?\s*bhk\b/.test(lb)) return "BHK_4_PLUS";
+      if (cleanHint.includes("3") || /(?<!\.)\b3\s*bhk\b/.test(lb)) return "BHK_3";
+      if (cleanHint.includes("2") || /(?<!\.)\b2\s*bhk\b/.test(lb)) return "BHK_2";
+      if (cleanHint.includes("1bhk") || cleanHint.includes("1 bhk") || /(?<!\.)\b1\s*bhk\b/.test(lb)) return "BHK_1";
+      if (cleanHint.includes("rk") || /\b1\s*rk\b|\bstudio\b/.test(lb)) return "RK_1";
+      return "NOT_APPLICABLE";
+    }
+
+    function inferCity(combined) {
+      const l = combined.toLowerCase();
+      if (l.includes("bengaluru") || l.includes("bangalore")) return "Bengaluru";
+      if (l.includes("pune")) return "Pune";
+      if (l.includes("hyderabad")) return "Hyderabad";
+      if (l.includes("chennai")) return "Chennai";
+      if (l.includes("delhi") || l.includes("ncr")) return "New Delhi";
+      if (l.includes("gurugram") || l.includes("gurgaon")) return "Gurugram";
+      if (MUMBAI_HINTS.some((h) => l.includes(h))) return "Mumbai";
+      return "Mumbai";
+    }
+
+    function sanitizeId(raw, prefix) {
+      const c = String(raw || "").replace(/[^a-zA-Z0-9_\-]/g, "_").slice(0, 128);
+      return /^[a-zA-Z0-9_\-]{1,128}$/.test(c) ? c : `${prefix}_${Date.now()}`;
+    }
+
+    async function buildPreview(csvText, fileName) {
+      const allRows = parseRfc4180Csv(csvText);
+      if (allRows.length === 0) throw new Error("No readable CSV rows found.");
+      const headers = allRows[0].map((h) => h.trim().toLowerCase());
+      const dataRows = allRows.slice(1).slice(0, 5000);
+      const batchId = "wacsv_" + (await sha256Hex(fileName + "|" + Date.now())).slice(0, 8);
+
+      const pickCol = (keys, excludeDate = false) => {
+        for (const k of keys) {
+          const i = headers.findIndex((h) => h === k || h.replace(/ /g, "_") === k);
+          if (i >= 0) return i;
+        }
+        for (const k of keys) {
+          const i = headers.findIndex((h) => h.includes(k) && !(excludeDate && (h.includes("date") || h.includes("time"))));
+          if (i >= 0) return i;
+        }
+        return -1;
+      };
+
+      const colMsg = pickCol(["raw_message_text","message","raw_message","text","body","content","msg","description"], true);
+      const colDate = pickCol(["posted_at","message_date","source_message_date","original_date","date","timestamp","sent_at","created_at"]);
+      const colGroup = pickCol(["source_group","group","group_name","chat","channel"]);
+      const colSender = pickCol(["sender","sender_name","author","from"]);
+      const colPhone = pickCol(["phone","mobile","contact_number","phone_number","whatsapp_number"]);
+      const colRef = pickCol(["source_reference","reference","ref","message_id","msg_id"]);
+      const colBhk = pickCol(["bhk_mentioned","bhk","configuration"]);
+      const colArea = pickCol(["area_mentions","locality","area_name","location","micro_market"]);
+      const colRent = pickCol(["rent_amount_inr_candidate","monthly_rent","rent","price","budget"]);
+      const colAvailStatus = headers.findIndex((h) => h === "availability_status");
+      const colPubStatus = headers.findIndex((h) => h === "publishing_status");
+      const colPermStatus = headers.findIndex((h) => h === "contact_permission_status");
+      const colNote = headers.findIndex((h) => h === "extraction_note" || h === "notes" || h === "note");
+
+      const detected = [];
+      if (colMsg >= 0) detected.push(`Message ← ${headers[colMsg]}`);
+      if (colDate >= 0) detected.push(`Date ← ${headers[colDate]}`);
+      if (colGroup >= 0) detected.push(`Group ← ${headers[colGroup]}`);
+      if (colArea >= 0) detected.push(`Locality ← ${headers[colArea]}`);
+      if (colBhk >= 0) detected.push(`BHK ← ${headers[colBhk]}`);
+      if (colRent >= 0) detected.push(`Rent ← ${headers[colRent]}`);
+      if (colAvailStatus >= 0) detected.push(`Governance ← ${headers[colAvailStatus]}`);
+
+      const seenHashes = new Map();
+      const assignedIds = new Set();
+      const candidates = [];
+      let invalidCount = 0, duplicateCount = 0, phoneRows = 0;
+
+      for (let idx = 0; idx < dataRows.length; idx++) {
+        const row = dataRows[idx];
+        const rowNum = idx + 2;
+        const get = (ci) => (ci >= 0 && row[ci] != null) ? String(row[ci]).trim() : "";
+        const rawBody = colMsg >= 0 ? get(colMsg) : row.reduce((a, b) => (b.length > a.length ? b : a), "").trim();
+        if (!rawBody || rawBody.length < 3) { invalidCount++; continue; }
+
+        const dateLabel = get(colDate);
+        const groupName = get(colGroup) || fileName.replace(/\.[^.]+$/, "");
+        const senderName = get(colSender);
+        const sourceRef = get(colRef) || `${fileName} • Row ${rowNum}${groupName ? " • " + groupName : ""}`;
+        const phoneField = get(colPhone);
+        const phones = Array.from(new Set(Array.from((phoneField + " " + rawBody).matchAll(INDIAN_MOBILE_RE), (m) => m[1].replace(/\D/g, "")).filter((d) => d.length === 10)));
+        if (phones.length > 0) phoneRows++;
+        const rawContactPhone = phones.join(", ") || phoneField;
+        const maskedContactHint = phones.map((p) => `+91 ${p.slice(0, 5)} •••••`).join(", ");
+
+        const [msgClass, confidence] = classifyMessage(rawBody);
+        const bhkType = inferSafeBhk(get(colBhk), rawBody);
+        const locality = get(colArea).split(";").map((s) => s.trim()).filter(Boolean).slice(0, 3).join(", ");
+        const city = inferCity(`${groupName} ${locality} ${rawBody}`);
+        const csvRent = parseInr(get(colRent));
+        const monthlyRentInr = csvRent >= 1000 ? csvRent : extractRentFromText(rawBody);
+
+        const normText = rawBody.toLowerCase().replace(/\s+/g, " ").trim();
+        const messageHash = (await sha256Hex(normText)).slice(0, 32);
+        const baseSeed = [messageHash, dateLabel.toLowerCase(), senderName.toLowerCase(), groupName.toLowerCase()].join("|");
+        let id = "wac_" + (await sha256Hex(baseSeed)).slice(0, 24);
+        if (assignedIds.has(id)) {
+          id = "wac_" + (await sha256Hex(`${messageHash}|row=${rowNum}|${dateLabel.toLowerCase()}|${senderName.toLowerCase()}|${groupName.toLowerCase()}`)).slice(0, 24);
+        }
+        assignedIds.add(id);
+
+        const isDup = seenHashes.has(messageHash);
+        if (isDup) duplicateCount++;
+        const dupRow = isDup ? seenHashes.get(messageHash) : null;
+        if (!isDup) seenHashes.set(messageHash, rowNum);
+
+        const availStatus = get(colAvailStatus);
+        const reviewStatus = isDup ? "DUPLICATE" : (msgClass === "OTHER_IRRELEVANT" ? "PENDING" : "NEEDS_CONFIRMATION");
+        const parsedTs = Date.parse(dateLabel.replace(" ", "T") + "+05:30");
+        const category = msgClass === "PG_AND_HOSTEL" ? "PG_COLIVING" : (msgClass === "FLATMATE_VACANCIES" || msgClass === "LOOKING_FOR_FLATMATES" ? "FLATMATE_SHARE" : "RESIDENTIAL_FLAT");
+        const govTrail = [
+          availStatus ? `availability=${availStatus}` : "",
+          get(colPubStatus) ? `publishing=${get(colPubStatus)}` : "",
+          get(colPermStatus) ? `permission=${get(colPermStatus)}` : "",
+          get(colNote) ? `note=${get(colNote)}` : ""
+        ].filter(Boolean).join(" | ");
+
+        candidates.push({
+          id,
+          batchId,
+          sourceFileName: fileName.slice(0, 150),
+          sourceRowNumber: rowNum,
+          sourceReference: sourceRef.slice(0, 200),
+          sourceGroupName: groupName.slice(0, 150),
+          senderName: senderName.slice(0, 120),
+          originalMessageDate: dateLabel.slice(0, 80),
+          originalMessageTimestampMs: Number.isFinite(parsedTs) ? parsedTs : 0,
+          rawMessageText: rawBody.slice(0, 8000),
+          rawContactPhone: rawContactPhone.slice(0, 60),
+          maskedContactHint: maskedContactHint.slice(0, 80),
+          messageClass: msgClass,
+          classificationConfidence: confidence,
+          extractedTitle: `${msgClass.replace(/_/g, " ")} in ${locality || city}`.slice(0, 160),
+          category,
+          bhkType,
+          city: city.slice(0, 80),
+          locality: locality.slice(0, 120),
+          monthlyRentInr,
+          securityDepositInr: 0,
+          carpetAreaSqFt: 0,
+          furnishingStatus: rawBody.toLowerCase().includes("fully furnished") ? "FULLY_FURNISHED" : (rawBody.toLowerCase().includes("unfurnished") ? "UNFURNISHED" : "SEMI_FURNISHED"),
+          brokerageTerms: "",
+          availabilityDate: "",
+          amenitiesCsv: "",
+          historicalStatus: "HISTORICAL",
+          reviewStatus,
+          duplicateScore: isDup ? 95 : 0,
+          duplicateCandidateId: "",
+          duplicatePropertyId: "",
+          duplicateReason: isDup ? `Identical message previously seen at Row #${dupRow}` : "",
+          messageHash,
+          availabilityConfirmed: false,
+          detailsConfirmed: false,
+          permissionConfirmed: false,
+          adminConfirmationNote: "",
+          convertedPropertyId: "",
+          auditTrail: `Desktop importer parsed from ${sourceRef}. Never auto-published.${govTrail ? " [" + govTrail + "]" : ""}`.slice(0, 4000)
+        });
+      }
+
+      const warnings = [];
+      if (invalidCount > 0) warnings.push(`${invalidCount} invalid/empty row(s) skipped.`);
+      if (phoneRows > 0) warnings.push(`${phoneRows} row(s) contain Indian mobile numbers — isolated strictly in Admin-only whatsapp_import_candidates.`);
+      warnings.push("All rows staged as HISTORICAL with confirmations false — nothing will be auto-published.");
+
+      return { batchId, fileName, detected, warnings, invalidCount, duplicateCount, candidates };
+    }
+
+    function renderPreview(preview) {
+      $("previewCard").classList.remove("hidden");
+      const statsEl = $("previewStats");
+      statsEl.innerHTML = "";
+      const statItems = [
+        ["Valid Rows", preview.candidates.length],
+        ["Invalid Skipped", preview.invalidCount],
+        ["Duplicates", preview.duplicateCount],
+        ["Available Prop.", preview.candidates.filter((c) => c.messageClass === "AVAILABLE_PROPERTIES").length],
+        ["Flatmate", preview.candidates.filter((c) => c.messageClass.includes("FLATMATE")).length],
+        ["Tenant Req.", preview.candidates.filter((c) => c.messageClass === "TENANT_REQUIREMENTS").length],
+        ["PG / Hostel", preview.candidates.filter((c) => c.messageClass === "PG_AND_HOSTEL").length],
+        ["Other / Spam", preview.candidates.filter((c) => c.messageClass === "OTHER_IRRELEVANT").length]
+      ];
+      for (const [label, val] of statItems) {
+        const box = document.createElement("div");
+        box.className = "stat";
+        const l = document.createElement("div"); l.className = "label"; l.textContent = label;
+        const v = document.createElement("div"); v.className = "value"; v.textContent = String(val);
+        box.append(l, v);
+        statsEl.append(box);
+      }
+
+      const colsWrap = $("detectedColsWrap");
+      colsWrap.innerHTML = "";
+      if (preview.detected.length > 0) {
+        const heading = document.createElement("div"); heading.className = "muted"; heading.textContent = "Detected CSV Columns:";
+        colsWrap.append(heading);
+        preview.detected.forEach((d) => {
+          const pill = document.createElement("span"); pill.className = "pill ok"; pill.textContent = d;
+          colsWrap.append(pill);
+        });
+      }
+
+      const warnWrap = $("warningsWrap");
+      warnWrap.innerHTML = "";
+      preview.warnings.forEach((w) => {
+        const p = document.createElement("div"); p.className = "muted"; p.style.marginTop = "4px"; p.textContent = "• " + w;
+        warnWrap.append(p);
+      });
+
+      const tbody = $("previewBody");
+      tbody.innerHTML = "";
+      preview.candidates.slice(0, 50).forEach((c) => {
+        const tr = document.createElement("tr");
+        const cells = [
+          `#${c.sourceRowNumber}`,
+          c.originalMessageDate || "Undated",
+          c.messageClass,
+          c.reviewStatus,
+          `${c.bhkType} / ${c.monthlyRentInr > 0 ? "₹" + c.monthlyRentInr.toLocaleString("en-IN") : "—"}`,
+          `${c.city}${c.locality ? " • " + c.locality : ""}`,
+          c.rawMessageText.slice(0, 120)
+        ];
+        cells.forEach((txt) => {
+          const td = document.createElement("td");
+          td.textContent = txt;
+          tr.append(td);
+        });
+        tbody.append(tr);
+      });
+
+      const skipDups = $("chkSkipDuplicates").checked;
+      const eligibleCount = skipDups ? preview.candidates.filter((c) => c.reviewStatus !== "DUPLICATE").length : preview.candidates.length;
+      $("btnImport").disabled = !(isVerifiedAdmin && currentUser && eligibleCount > 0);
+      $("btnImport").textContent = skipDups && preview.duplicateCount > 0
+        ? `Confirm & Import (${eligibleCount} Unique)`
+        : `Confirm & Import (${eligibleCount})`;
+      $("btnDeleteDuplicates").classList.toggle("hidden", !isVerifiedAdmin);
+      $("importHint").textContent = isVerifiedAdmin
+        ? `Ready to write up to ${eligibleCount} staging record(s) to private whatsapp_import_candidates${skipDups && preview.duplicateCount > 0 ? ` (${preview.duplicateCount} duplicates skipped)` : ""}.`
+        : "Sign in as a verified /admins/{uid} user to import to Firestore.";
+    }
+
+    $("btnSignIn").addEventListener("click", async () => {
+      showError("authError", "");
+      try {
+        const apiKey = $("cfgApiKey").value.trim();
+        const appId = $("cfgAppId").value.trim();
+        const projectId = $("cfgProjectId").value.trim();
+        const authDomain = $("cfgAuthDomain").value.trim();
+        const databaseId = $("cfgDatabaseId").value.trim();
+        if (!apiKey || !appId || !projectId || !databaseId) {
+          throw new Error("Enter Project ID, Named Database ID, Web API Key, and Web App ID from Firebase Console.");
+        }
+        fbApp = getApps()[0] || initializeApp({ apiKey, authDomain, projectId, appId });
+        fbAuth = getAuth(fbApp);
+        fbDb = getFirestore(fbApp, databaseId);
+        const cred = await signInWithPopup(fbAuth, new GoogleAuthProvider());
+        currentUser = cred.user;
+        const adminSnap = await getDoc(doc(fbDb, "admins", currentUser.uid));
+        const adminData = adminSnap.exists() ? (adminSnap.data() || {}) : {};
+        const roleVal = String(adminData.role || adminData.Role || "").toLowerCase();
+        isVerifiedAdmin = adminSnap.exists() && (!roleVal || roleVal === "admin");
+        $("authStatus").textContent = isVerifiedAdmin
+          ? `Signed in as ${currentUser.email} (Verified Admin: /admins/${currentUser.uid})`
+          : `Signed in as ${currentUser.email}, but /admins/${currentUser.uid} was NOT found.`;
+        $("btnSignOut").classList.remove("hidden");
+        $("btnDeleteDuplicates").classList.toggle("hidden", !isVerifiedAdmin);
+        $("bulkPublishCard").classList.toggle("hidden", !isVerifiedAdmin);
+        if (currentPreview) renderPreview(currentPreview);
+      } catch (err) {
+        isVerifiedAdmin = false;
+        showError("authError", err && err.message ? err.message : String(err));
+      }
+    });
+
+    $("btnSignOut").addEventListener("click", async () => {
+      if (fbAuth) await signOut(fbAuth);
+      currentUser = null; isVerifiedAdmin = false;
+      $("authStatus").textContent = "Signed out.";
+      $("btnSignOut").classList.add("hidden");
+      $("btnDeleteDuplicates").classList.add("hidden");
+      $("bulkPublishCard").classList.add("hidden");
+      $("btnImport").disabled = true;
+    });
+
+    $("csvFileInput").addEventListener("change", async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      if (file.size > 15 * 1024 * 1024) { showError("parseError", "CSV exceeds the 15 MB limit."); return; }
+      currentFileName = file.name || "uploaded.csv";
+      $("fileNameLabel").textContent = `${currentFileName} (${Math.round(file.size / 1024)} KB)`;
+      const text = await file.text();
+      if (text.includes("\u0000")) { showError("parseError", "Selected file appears to be binary, not a plain-text CSV."); return; }
+      $("csvTextArea").value = text;
+      showError("parseError", "");
+      try {
+        currentPreview = await buildPreview(text, currentFileName);
+        renderPreview(currentPreview);
+      } catch (err) {
+        showError("parseError", err.message || String(err));
+      }
+    });
+
+    $("btnPreview").addEventListener("click", async () => {
+      showError("parseError", "");
+      const text = $("csvTextArea").value;
+      if (!text.trim()) { showError("parseError", "Select a CSV file or paste CSV content first."); return; }
+      try {
+        currentPreview = await buildPreview(text, currentFileName);
+        renderPreview(currentPreview);
+      } catch (err) {
+        showError("parseError", err.message || String(err));
+      }
+    });
+
+    $("btnClear").addEventListener("click", () => {
+      $("csvTextArea").value = "";
+      $("csvFileInput").value = "";
+      $("fileNameLabel").textContent = "No file selected";
+      $("previewCard").classList.add("hidden");
+      currentFileName = "desktop_paste.csv";
+      currentPreview = null;
+      showError("parseError", "");
+    });
+
+    $("chkSkipDuplicates").addEventListener("change", () => {
+      if (currentPreview) renderPreview(currentPreview);
+    });
+
+    $("btnDeleteDuplicates").addEventListener("click", async () => {
+      if (!isVerifiedAdmin || !currentUser || !fbDb) return;
+      const resultEl = $("importResult");
+      resultEl.classList.add("hidden");
+      $("btnDeleteDuplicates").disabled = true;
+      try {
+        const snap = await getDocs(collection(fbDb, "whatsapp_import_candidates"));
+        const toDelete = snap.docs.filter((d) => {
+          const data = d.data() || {};
+          return data.reviewStatus === "DUPLICATE" && (!data.convertedPropertyId || data.convertedPropertyId === "");
+        });
+        if (toDelete.length === 0) {
+          resultEl.className = "ok-text";
+          resultEl.textContent = "No flagged duplicate records found in Firestore.";
+          resultEl.classList.remove("hidden");
+          return;
+        }
+        if (!window.confirm(`Permanently remove ${toDelete.length} flagged duplicate record(s) from whatsapp_import_candidates? First copies and verified/converted listings will be kept safe.`)) {
+          return;
+        }
+        $("progressWrap").classList.remove("hidden");
+        let removed = 0;
+        for (let i = 0; i < toDelete.length; i += 400) {
+          const chunk = toDelete.slice(i, i + 400);
+          const batch = writeBatch(fbDb);
+          chunk.forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+          removed += chunk.length;
+          $("progressFill").style.width = `${Math.round((removed / toDelete.length) * 100)}%`;
+          $("progressLabel").textContent = `Removed ${removed} / ${toDelete.length} duplicate records…`;
+        }
+        resultEl.className = "ok-text";
+        resultEl.textContent = `Done: removed ${removed} flagged duplicate record(s). First copies and verified listings kept safe.`;
+        resultEl.classList.remove("hidden");
+      } catch (err) {
+        resultEl.className = "error-text";
+        resultEl.textContent = `Delete failed: ${err && err.message ? err.message : String(err)}`;
+        resultEl.classList.remove("hidden");
+      } finally {
+        $("btnDeleteDuplicates").disabled = false;
+      }
+    });
+
+    function updateBulkBtnState() {
+      const ok = isVerifiedAdmin && $("bulkChkAvail").checked && $("bulkChkDetails").checked && $("bulkChkPerm").checked;
+      $("btnBulkPublish").disabled = !ok;
+    }
+    ["bulkChkAvail", "bulkChkDetails", "bulkChkPerm"].forEach((id) => $(id).addEventListener("change", updateBulkBtnState));
+
+    function sanitizePublicText(raw) {
+      return String(raw || "")
+        .replace(INDIAN_MOBILE_RE, "[protected contact]")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 260);
+    }
+
+    function cityGeo(city) {
+      const c = String(city || "").toLowerCase();
+      if (c.includes("bengaluru") || c.includes("bangalore")) return { state: "Karnataka", pin: "560001", lat: 12.9716, lng: 77.5946 };
+      if (c.includes("pune")) return { state: "Maharashtra", pin: "411001", lat: 18.5204, lng: 73.8567 };
+      if (c.includes("hyderabad")) return { state: "Telangana", pin: "500001", lat: 17.3850, lng: 78.4867 };
+      if (c.includes("chennai")) return { state: "Tamil Nadu", pin: "600001", lat: 13.0827, lng: 80.2707 };
+      if (c.includes("delhi")) return { state: "Delhi", pin: "110001", lat: 28.6139, lng: 77.2090 };
+      if (c.includes("gurugram") || c.includes("gurgaon")) return { state: "Haryana", pin: "122001", lat: 28.4595, lng: 77.0266 };
+      return { state: "Maharashtra", pin: "400050", lat: 19.0760, lng: 72.8777 };
+    }
+
+    $("btnBulkPublish").addEventListener("click", async () => {
+      if (!isVerifiedAdmin || !currentUser || !fbDb) return;
+      if (!$("bulkChkAvail").checked || !$("bulkChkDetails").checked || !$("bulkChkPerm").checked) return;
+      const publishActive = $("bulkChkActive").checked;
+      const resultEl = $("importResult");
+      resultEl.classList.add("hidden");
+      $("btnBulkPublish").disabled = true;
+      $("progressWrap").classList.remove("hidden");
+      $("progressLabel").textContent = "Scanning eligible flats in whatsapp_import_candidates…";
+      try {
+        const snap = await getDocs(collection(fbDb, "whatsapp_import_candidates"));
+        const eligibleClasses = new Set(["AVAILABLE_PROPERTIES", "FLATMATE_VACANCIES", "PG_AND_HOSTEL"]);
+        const targets = snap.docs.filter((d) => {
+          const x = d.data() || {};
+          return eligibleClasses.has(x.messageClass)
+            && x.reviewStatus !== "DUPLICATE"
+            && x.reviewStatus !== "REJECTED"
+            && (!x.convertedPropertyId || x.convertedPropertyId === "")
+            && Number(x.monthlyRentInr || 0) > 0;
+        });
+        if (targets.length === 0) {
+          resultEl.className = "ok-text";
+          resultEl.textContent = "No unconverted eligible flats with rent > 0 found in Firestore.";
+          resultEl.classList.remove("hidden");
+          return;
+        }
+        let published = 0;
+        for (let i = 0; i < targets.length; i += 200) {
+          const chunk = targets.slice(i, i + 200);
+          const batch = writeBatch(fbDb);
+          for (const d of chunk) {
+            const x = d.data() || {};
+            const propId = sanitizeId("prop_" + d.id.replace(/^wac_/, "").slice(0, 16), "prop");
+            const city = String(x.city || "Mumbai").trim().slice(0, 80);
+            const locality = String(x.locality || city).trim().slice(0, 120);
+            const geo = cityGeo(city);
+            const category = x.messageClass === "PG_AND_HOSTEL" ? "PG_COLIVING" : (x.messageClass === "FLATMATE_VACANCIES" ? "FLATMATE_SHARE" : "RESIDENTIAL_FLAT");
+            const rawTitle = String(x.extractedTitle || `${x.bhkType || "Flat"} in ${locality}`).replace(/_/g, " ").trim();
+            const safeTitle = (rawTitle.length < 5 ? `${rawTitle} Flat` : rawTitle).slice(0, 150);
+            const safeCarpet = Math.max(1, Number(x.carpetAreaSqFt || 0) || (x.bhkType === "BHK_3" ? 1480 : x.bhkType === "BHK_2" ? 1050 : x.bhkType === "BHK_1" ? 620 : 380));
+            const safeDesc = `${safeTitle} in ${locality}, ${city}. Verified notes: ${sanitizePublicText(x.rawMessageText)}`.slice(0, 2000);
+            const photo = category === "PG_COLIVING" ? "drawable:img_pg_hostel" : (category === "FLATMATE_SHARE" ? "drawable:img_flatmate_coliving" : "drawable:img_residential_flat");
+            batch.set(doc(fbDb, "properties", propId), {
+              ownerUid: currentUser.uid,
+              localProfileId: currentUser.uid,
+              agencyId: "",
+              title: safeTitle,
+              category,
+              description: safeDesc,
+              state: geo.state,
+              city,
+              locality,
+              address: `${locality}, ${city}`.slice(0, 300),
+              pinCode: geo.pin,
+              latitude: geo.lat,
+              longitude: geo.lng,
+              carpetAreaSqFt: Math.round(safeCarpet),
+              builtUpAreaSqFt: Math.round(safeCarpet * 1.18),
+              monthlyRentInr: Math.max(1, Math.round(Number(x.monthlyRentInr))),
+              securityDepositInr: Math.max(0, Math.round(Number(x.securityDepositInr || 0))),
+              maintenanceInr: 0,
+              floorLabel: "",
+              furnishingStatus: String(x.furnishingStatus || "SEMI_FURNISHED").slice(0, 40),
+              parkingSpaces: 0,
+              possessionDate: String(x.availabilityDate || "Immediate").slice(0, 80),
+              brokerageTerms: String(x.brokerageTerms || "Standard Brokerage").slice(0, 200),
+              amenitiesCsv: String(x.amenitiesCsv || "").slice(0, 500),
+              photoRefsCsv: photo,
+              videoUrl: "",
+              bhkType: String(x.bhkType || "NOT_APPLICABLE").slice(0, 40),
+              bathrooms: x.bhkType === "BHK_3" || x.bhkType === "BHK_4_PLUS" ? 2 : 1,
+              occupancyType: "ANY",
+              roomSharingType: category === "PG_COLIVING" ? "TWIN_SHARING" : "ENTIRE_HOME",
+              hasAc: String(x.amenitiesCsv || "").toLowerCase().includes("ac"),
+              hasKitchen: category === "RESIDENTIAL_FLAT",
+              tenantPreference: "",
+              historicalStatus: publishActive ? "FRESH_CONFIRMED" : "NEEDS_RECONFIRMATION",
+              sourceGroup: String(x.sourceGroupName || x.sourceFileName || "").slice(0, 150),
+              originalMessageDate: String(x.originalMessageDate || "").slice(0, 80),
+              brokerName: String(currentUser.displayName || currentUser.email || "Admin").slice(0, 100),
+              brokerPhoneMasked: String(x.maskedContactHint || "Protected").slice(0, 40),
+              authorizationStatus: "DIRECT_BROKER",
+              listingStatus: publishActive ? "ACTIVE" : "DRAFT",
+              duplicateFlagged: false,
+              verifiedBroker: false,
+              availabilityConfirmedAt: serverTimestamp(),
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            });
+            batch.update(d.ref, {
+              reviewStatus: "VERIFIED",
+              availabilityConfirmed: true,
+              detailsConfirmed: true,
+              permissionConfirmed: true,
+              convertedPropertyId: propId,
+              adminConfirmationNote: `Bulk published via desktop importer (${publishActive ? "ACTIVE" : "DRAFT"})`,
+              updatedAt: serverTimestamp()
+            });
+          }
+          await batch.commit();
+          published += chunk.length;
+          $("progressFill").style.width = `${Math.round((published / targets.length) * 100)}%`;
+          $("progressLabel").textContent = `Published ${published} / ${targets.length} listings…`;
+        }
+        resultEl.className = "ok-text";
+        resultEl.textContent = `Done: ${published} eligible flat(s) converted to ${publishActive ? "public ACTIVE listings" : "DRAFT listings"}. Raw phone numbers stripped.`;
+        resultEl.classList.remove("hidden");
+      } catch (err) {
+        resultEl.className = "error-text";
+        resultEl.textContent = `Bulk convert failed: ${err && err.message ? err.message : String(err)}`;
+        resultEl.classList.remove("hidden");
+      } finally {
+        updateBulkBtnState();
+      }
+    });
+
+    $("btnImport").addEventListener("click", async () => {
+      if (!isVerifiedAdmin || !currentUser || !fbDb || !currentPreview) return;
+      const skipDups = $("chkSkipDuplicates").checked;
+      const candidatesToProcess = skipDups
+        ? currentPreview.candidates.filter((c) => c.reviewStatus !== "DUPLICATE")
+        : currentPreview.candidates;
+      const skippedFlagged = currentPreview.candidates.length - candidatesToProcess.length;
+      if (candidatesToProcess.length === 0) return;
+
+      const resultEl = $("importResult");
+      resultEl.classList.add("hidden");
+      $("btnImport").disabled = true;
+      $("progressWrap").classList.remove("hidden");
+      $("progressLabel").textContent = "Checking existing IDs in whatsapp_import_candidates…";
+      $("progressFill").style.width = "5%";
+      try {
+        const existingSnap = await getDocs(collection(fbDb, "whatsapp_import_candidates"));
+        const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+        const toInsert = candidatesToProcess.filter((c) => !existingIds.has(c.id));
+        const skipped = candidatesToProcess.length - toInsert.length;
+
+        let committed = 0;
+        for (let i = 0; i < toInsert.length; i += 400) {
+          const chunk = toInsert.slice(i, i + 400);
+          const batch = writeBatch(fbDb);
+          for (const c of chunk) {
+            const safeId = sanitizeId(c.id, "wac");
+            const payload = {
+              ...c,
+              importedByUserId: currentUser.uid,
+              importedByName: currentUser.displayName || currentUser.email || "Admin",
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            };
+            delete payload.id;
+            batch.set(doc(fbDb, "whatsapp_import_candidates", safeId), payload);
+          }
+          await batch.commit();
+          committed += chunk.length;
+          const pct = toInsert.length > 0 ? Math.round((committed / toInsert.length) * 100) : 100;
+          $("progressFill").style.width = `${pct}%`;
+          $("progressLabel").textContent = `Committed ${committed} / ${toInsert.length} new records…`;
+        }
+        $("progressFill").style.width = "100%";
+        resultEl.className = "ok-text";
+        resultEl.textContent = `Done: ${toInsert.length} new record(s) imported into private whatsapp_import_candidates (${skipped} already existed${skippedFlagged > 0 ? `, ${skippedFlagged} duplicates skipped` : ""}). Nothing auto-published.`;
+        resultEl.classList.remove("hidden");
+      } catch (err) {
+        resultEl.className = "error-text";
+        resultEl.textContent = `Import failed: ${err && err.message ? err.message : String(err)}`;
+        resultEl.classList.remove("hidden");
+      } finally {
+        $("btnImport").disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

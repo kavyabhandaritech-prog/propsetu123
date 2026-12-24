@@ -1,0 +1,534 @@
+{
+  "entities": {
+    "UserWorkspaceProfile": {
+      "title": "UserWorkspaceProfile",
+      "description": "Authenticated user profile and workspace preferences stored per UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "fullName": { "type": "string", "description": "Display name" },
+        "email": { "type": "string", "description": "User email" },
+        "phone": { "type": "string", "description": "10-digit Indian mobile" },
+        "role": { "type": "string", "enum": ["TENANT", "OWNER", "BROKER", "AGENCY", "FLATMATE_SEEKER", "PG_HOSTEL_OPERATOR", "ADMIN"] },
+        "companyOrAgencyName": { "type": "string" },
+        "city": { "type": "string" },
+        "state": { "type": "string" },
+        "reraNumber": { "type": "string" },
+        "bio": { "type": "string" },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "VERIFIED", "REJECTED"] },
+        "preferredLanguage": { "type": "string", "enum": ["en", "hi"] },
+        "onboardingCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "fullName", "role", "city", "state", "verificationStatus", "createdAt", "updatedAt"]
+    },
+    "SavedProperty": {
+      "title": "SavedProperty",
+      "description": "User-bookmarked property listing.",
+      "type": "object",
+      "properties": {
+        "propertyId": { "type": "string" },
+        "savedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["propertyId", "savedAt"]
+    },
+    "ListingDraft": {
+      "title": "ListingDraft",
+      "description": "Autosaved multi-step property listing draft for recovery.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "city": { "type": "string" },
+        "locality": { "type": "string" },
+        "stepIndex": { "type": "integer" },
+        "payloadJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "stepIndex", "payloadJson", "createdAt", "updatedAt"]
+    },
+    "TenantRequirement": {
+      "title": "TenantRequirement",
+      "description": "Residential or commercial space requirement posted by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "showBusinessPublicly": { "type": "boolean" },
+        "category": { "type": "string" },
+        "city": { "type": "string" },
+        "state": { "type": "string" },
+        "preferredLocalities": { "type": "string" },
+        "minAreaSqFt": { "type": "integer" },
+        "maxAreaSqFt": { "type": "integer" },
+        "minBudgetInr": { "type": "integer" },
+        "maxBudgetInr": { "type": "integer" },
+        "possessionTimeline": { "type": "string" },
+        "specialRequirements": { "type": "string" },
+        "bhkPreference": { "type": "string" },
+        "occupancyPreference": { "type": "string" },
+        "zeroBrokerageOnly": { "type": "boolean" },
+        "furnishingPreference": { "type": "string" },
+        "expansionMode": { "type": "boolean" },
+        "branchCount": { "type": "integer" },
+        "multiCityPlanJson": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "FULFILLED", "CLOSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "businessName", "showBusinessPublicly", "category", "city", "state", "minAreaSqFt", "maxAreaSqFt", "minBudgetInr", "maxBudgetInr", "status", "createdAt", "updatedAt"]
+    },
+    "EnquiryRecord": {
+      "title": "EnquiryRecord",
+      "description": "User-scoped enquiry and CRM follow-up record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "propertyId": { "type": "string" },
+        "propertyTitle": { "type": "string" },
+        "propertyCity": { "type": "string" },
+        "tenantName": { "type": "string" },
+        "businessName": { "type": "string" },
+        "brokerUserId": { "type": "string" },
+        "assignedBrokerName": { "type": "string" },
+        "message": { "type": "string" },
+        "stage": { "type": "string", "enum": ["NEW", "CONTACTED", "INTERESTED", "SITE_VISIT_SCHEDULED", "NEGOTIATION", "CLOSED", "LOST"] },
+        "followUpDate": { "type": "string" },
+        "internalNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "propertyId", "propertyTitle", "propertyCity", "tenantName", "brokerUserId", "assignedBrokerName", "message", "stage", "createdAt", "updatedAt"]
+    },
+    "SiteVisitRecord": {
+      "title": "SiteVisitRecord",
+      "description": "User-scoped site visit schedule record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "propertyId": { "type": "string" },
+        "propertyTitle": { "type": "string" },
+        "tenantName": { "type": "string" },
+        "brokerUserId": { "type": "string" },
+        "brokerName": { "type": "string" },
+        "scheduledDate": { "type": "string" },
+        "scheduledSlot": { "type": "string" },
+        "status": { "type": "string", "enum": ["REQUESTED", "CONFIRMED", "COMPLETED", "CANCELLED"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "propertyId", "propertyTitle", "tenantName", "brokerUserId", "brokerName", "scheduledDate", "scheduledSlot", "status", "createdAt", "updatedAt"]
+    },
+    "ReportRecord": {
+      "title": "ReportRecord",
+      "description": "Listing, flatmate, or broker moderation report submitted by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["LISTING", "BROKER", "FLATMATE", "COMPLAINT"] },
+        "targetId": { "type": "string" },
+        "targetTitle": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "UNDER_REVIEW", "RESOLVED", "DISMISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "targetType", "targetId", "targetTitle", "reason", "status", "createdAt"]
+    },
+    "PropertyListing": {
+      "title": "PropertyListing",
+      "description": "Residential-first and commercial property listing published by an owner, operator, or broker.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "localProfileId": { "type": "string" },
+        "listingCode": { "type": "string" },
+        "purpose": { "type": "string", "enum": ["rent", "sale"] },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "description": { "type": "string" },
+        "state": { "type": "string" },
+        "city": { "type": "string" },
+        "locality": { "type": "string" },
+        "address": { "type": "string" },
+        "pinCode": { "type": "string" },
+        "carpetAreaSqFt": { "type": "integer" },
+        "builtUpAreaSqFt": { "type": "integer" },
+        "monthlyRentInr": { "type": "integer" },
+        "securityDepositInr": { "type": "integer" },
+        "maintenanceInr": { "type": "integer" },
+        "floorLabel": { "type": "string" },
+        "furnishingStatus": { "type": "string" },
+        "parkingSpaces": { "type": "integer" },
+        "possessionDate": { "type": "string" },
+        "brokerageTerms": { "type": "string" },
+        "amenitiesCsv": { "type": "string" },
+        "videoUrl": { "type": "string" },
+        "bhkType": { "type": "string" },
+        "bathrooms": { "type": "integer" },
+        "occupancyType": { "type": "string" },
+        "roomSharingType": { "type": "string" },
+        "hasAc": { "type": "boolean" },
+        "hasKitchen": { "type": "boolean" },
+        "tenantPreference": { "type": "string" },
+        "historicalStatus": { "type": "string", "enum": ["FRESH_CONFIRMED", "NEEDS_RECONFIRMATION", "HISTORICAL"] },
+        "sourceGroup": { "type": "string" },
+        "originalMessageDate": { "type": "string" },
+        "brokerName": { "type": "string" },
+        "brokerPhoneMasked": { "type": "string" },
+        "authorizationStatus": { "type": "string", "enum": ["OWNER_AUTHORIZED", "EXCLUSIVE_MANDATE", "DIRECT_BROKER"] },
+        "listingStatus": { "type": "string", "enum": ["DRAFT", "PENDING_APPROVAL", "ACTIVE", "PAUSED", "RENTED", "ARCHIVED", "EXPIRED"] },
+        "duplicateFlagged": { "type": "boolean" },
+        "verifiedBroker": { "type": "boolean" },
+        "availabilityConfirmedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "category", "description", "state", "city", "locality", "address", "pinCode", "carpetAreaSqFt", "builtUpAreaSqFt", "monthlyRentInr", "securityDepositInr", "maintenanceInr", "furnishingStatus", "parkingSpaces", "brokerName", "brokerPhoneMasked", "authorizationStatus", "listingStatus", "duplicateFlagged", "verifiedBroker", "availabilityConfirmedAt", "createdAt", "updatedAt"]
+    },
+    "FlatmateListing": {
+      "title": "FlatmateListing",
+      "description": "Separate flatmate, room share, and replacement tenant listing.",
+      "type": "object",
+      "properties": {
+        "posterUid": { "type": "string" },
+        "posterName": { "type": "string" },
+        "posterRoleLabel": { "type": "string" },
+        "listingIntent": { "type": "string", "enum": ["LOOKING_FOR_FLATMATE", "LOOKING_FOR_ROOM", "REPLACEMENT_TENANT", "SHARING_PARTNER"] },
+        "title": { "type": "string" },
+        "city": { "type": "string" },
+        "state": { "type": "string" },
+        "locality": { "type": "string" },
+        "bhkConfiguration": { "type": "string" },
+        "roomType": { "type": "string" },
+        "occupancyType": { "type": "string" },
+        "furnishingStatus": { "type": "string" },
+        "rentPerPersonInr": { "type": "integer" },
+        "depositPerPersonInr": { "type": "integer" },
+        "maintenancePerPersonInr": { "type": "integer" },
+        "brokerageNote": { "type": "string" },
+        "moveInDate": { "type": "string" },
+        "existingOccupantsCount": { "type": "integer" },
+        "amenitiesCsv": { "type": "string" },
+        "houseRules": { "type": "string" },
+        "lifestylePreferences": { "type": "string" },
+        "preferredCompatibilityNotes": { "type": "string" },
+        "hideContactUntilConnected": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["DRAFT", "PENDING_APPROVAL", "ACTIVE", "PAUSED", "RENTED", "ARCHIVED", "EXPIRED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["posterUid", "posterName", "listingIntent", "title", "city", "state", "locality", "bhkConfiguration", "roomType", "occupancyType", "furnishingStatus", "rentPerPersonInr", "depositPerPersonInr", "hideContactUntilConnected", "status", "createdAt", "updatedAt"]
+    },
+    "BrokerCollaboration": {
+      "title": "BrokerCollaboration",
+      "description": "Permission-gated broker co-broking agreement.",
+      "type": "object",
+      "properties": {
+        "propertyId": { "type": "string" },
+        "propertyTitle": { "type": "string" },
+        "listingBrokerUid": { "type": "string" },
+        "listingBrokerName": { "type": "string" },
+        "partnerBrokerUid": { "type": "string" },
+        "partnerBrokerName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "requirementSummary": { "type": "string" },
+        "clientInfoShared": { "type": "boolean" },
+        "agreedBrokerageSplit": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "ACCEPTED", "DECLINED", "COMPLETED"] },
+        "auditHistory": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["propertyId", "propertyTitle", "listingBrokerUid", "listingBrokerName", "partnerBrokerUid", "partnerBrokerName", "participantUids", "requirementSummary", "clientInfoShared", "agreedBrokerageSplit", "status", "auditHistory", "createdAt", "updatedAt"]
+    },
+    "ImportBatch": {
+      "title": "ImportBatch",
+      "description": "Admin/broker import batch tracking multi-group WhatsApp .zip/.txt exports, CSV, or photos.",
+      "type": "object",
+      "properties": {
+        "sourceType": { "type": "string", "enum": ["PASTED_TEXT", "WHATSAPP_EXPORT", "WHATSAPP_ZIP", "CSV_SPREADSHEET", "EXCEL_SPREADSHEET", "IMAGE_BROCHURE"] },
+        "sourceLabel": { "type": "string" },
+        "sourceGroupName": { "type": "string" },
+        "batchKind": { "type": "string" },
+        "submittedByUserId": { "type": "string" },
+        "submittedByName": { "type": "string" },
+        "totalItems": { "type": "integer" },
+        "processedItems": { "type": "integer" },
+        "approvedCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["PROCESSING", "READY_FOR_REVIEW", "COMPLETED"] },
+        "auditNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sourceType", "sourceLabel", "submittedByUserId", "submittedByName", "totalItems", "processedItems", "approvedCount", "status", "createdAt", "updatedAt"]
+    },
+    "PropertyImportRecord": {
+      "title": "PropertyImportRecord",
+      "description": "Extracted 7-class WhatsApp or document candidate with historical status, permission gates, and redacted private hints.",
+      "type": "object",
+      "properties": {
+        "batchId": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["PASTED_TEXT", "WHATSAPP_EXPORT", "WHATSAPP_ZIP", "CSV_SPREADSHEET", "EXCEL_SPREADSHEET", "IMAGE_BROCHURE"] },
+        "sourceReference": { "type": "string" },
+        "rawAdvertisementText": { "type": "string" },
+        "submittedByUserId": { "type": "string" },
+        "submittedByName": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string" },
+        "bhkType": { "type": "string" },
+        "bathrooms": { "type": "integer" },
+        "maintenanceInr": { "type": "integer" },
+        "hasAc": { "type": "boolean" },
+        "hasKitchen": { "type": "boolean" },
+        "roomSharingType": { "type": "string" },
+        "messageClass": { "type": "string", "enum": ["PROPERTY_AVAILABLE", "TENANT_LOOKING", "FLATMATE_WANTED", "ROOM_AVAILABLE", "PG_HOSTEL_LISTING", "BROKER_INVENTORY", "IRRELEVANT"] },
+        "sourceGroupName": { "type": "string" },
+        "originalMessageTimestampMs": { "type": "integer" },
+        "originalMessageDate": { "type": "string" },
+        "extractionConfidence": { "type": "integer" },
+        "historicalStatus": { "type": "string", "enum": ["FRESH_CONFIRMED", "NEEDS_RECONFIRMATION", "HISTORICAL"] },
+        "publishingPermissionStatus": { "type": "string", "enum": ["UNVERIFIED", "OWNER_OR_BROKER_CONSENT", "PRIVATE_REDACTED"] },
+        "whatsappMediaAttachedCsv": { "type": "string" },
+        "duplicateMessageHash": { "type": "string" },
+        "city": { "type": "string" },
+        "locality": { "type": "string" },
+        "address": { "type": "string" },
+        "pinCode": { "type": "string" },
+        "carpetAreaSqFt": { "type": "integer" },
+        "builtUpAreaSqFt": { "type": "integer" },
+        "monthlyRentInr": { "type": "integer" },
+        "securityDepositInr": { "type": "integer" },
+        "floorLabel": { "type": "string" },
+        "furnishingStatus": { "type": "string" },
+        "amenitiesCsv": { "type": "string" },
+        "brokerageTerms": { "type": "string" },
+        "availabilityDate": { "type": "string" },
+        "photoRefsCsv": { "type": "string" },
+        "extractedContactHint": { "type": "string" },
+        "missingFieldsCsv": { "type": "string" },
+        "validationWarningsCsv": { "type": "string" },
+        "potentialDuplicatePropertyId": { "type": "string" },
+        "potentialDuplicateTitle": { "type": "string" },
+        "potentialDuplicateOwnerId": { "type": "string" },
+        "potentialDuplicateScore": { "type": "integer" },
+        "duplicateMatchReason": { "type": "string" },
+        "authorizationStatus": { "type": "string", "enum": ["OWNER_AUTHORIZED", "EXCLUSIVE_MANDATE", "DIRECT_BROKER"] },
+        "authorizationConfirmed": { "type": "boolean" },
+        "contactPhotoConsentConfirmed": { "type": "boolean" },
+        "brokerFactsConfirmed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["EXTRACTED", "PRIVATE_DRAFT", "PUBLISHED", "REJECTED"] },
+        "linkedPropertyId": { "type": "string" },
+        "adminReviewNotes": { "type": "string" },
+        "auditHistory": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["batchId", "sourceType", "sourceReference", "rawAdvertisementText", "submittedByUserId", "submittedByName", "category", "carpetAreaSqFt", "builtUpAreaSqFt", "monthlyRentInr", "securityDepositInr", "furnishingStatus", "potentialDuplicateScore", "authorizationStatus", "authorizationConfirmed", "contactPhotoConsentConfirmed", "brokerFactsConfirmed", "status", "createdAt", "updatedAt"]
+    },
+    "PropertyPassportEvent": {
+      "title": "PropertyPassportEvent",
+      "description": "Immutable property history and verification audit event for a property listing.",
+      "type": "object",
+      "properties": {
+        "propertyId": { "type": "string" },
+        "eventType": { "type": "string" },
+        "title": { "type": "string" },
+        "detail": { "type": "string" },
+        "actorName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["propertyId", "eventType", "title", "detail", "actorName", "createdAt"]
+    },
+    "LeaseRecord": {
+      "title": "LeaseRecord",
+      "description": "User-scoped lease intelligence record with verbatim clause quotes and mandatory human legal review flag.",
+      "type": "object",
+      "properties": {
+        "ownerUserId": { "type": "string" },
+        "propertyId": { "type": "string" },
+        "propertyTitle": { "type": "string" },
+        "documentName": { "type": "string" },
+        "sourceType": { "type": "string", "enum": ["PASTED_TEXT", "PDF_DOCUMENT", "TEXT_FILE", "IMAGE_PAGES"] },
+        "rawDocumentExcerpt": { "type": "string" },
+        "landlordName": { "type": "string" },
+        "tenantName": { "type": "string" },
+        "monthlyRentInr": { "type": "integer" },
+        "securityDepositInr": { "type": "integer" },
+        "leaseStartDate": { "type": "string" },
+        "leaseEndDate": { "type": "string" },
+        "lockInPeriod": { "type": "string" },
+        "noticePeriod": { "type": "string" },
+        "escalationClause": { "type": "string" },
+        "escalationQuote": { "type": "string" },
+        "lockInQuote": { "type": "string" },
+        "noticeQuote": { "type": "string" },
+        "renewalDate": { "type": "string" },
+        "renewalQuote": { "type": "string" },
+        "maintenanceTerms": { "type": "string" },
+        "maintenanceQuote": { "type": "string" },
+        "reminderDate": { "type": "string" },
+        "reminderEnabled": { "type": "boolean" },
+        "humanReviewedConfirmed": { "type": "boolean" },
+        "reviewNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUserId", "documentName", "sourceType", "rawDocumentExcerpt", "monthlyRentInr", "securityDepositInr", "reminderEnabled", "humanReviewedConfirmed", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only moderation, import, and publishing audit log scoped to actor UID.",
+      "type": "object",
+      "properties": {
+        "actorUserId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "detail": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUserId", "actorName", "actorRole", "action", "targetType", "targetId", "detail", "createdAt"]
+    },
+    "WhatsAppImportCandidate": {
+      "title": "WhatsAppImportCandidate",
+      "description": "Admin-only WhatsApp CSV candidate record with preserved dates, source refs, 6-class label, 5-state review status, and protected personal contacts.",
+      "type": "object",
+      "properties": {
+        "batchId": { "type": "string" },
+        "sourceFileName": { "type": "string" },
+        "sourceRowNumber": { "type": "integer" },
+        "sourceReference": { "type": "string" },
+        "sourceGroupName": { "type": "string" },
+        "senderName": { "type": "string" },
+        "originalMessageDate": { "type": "string" },
+        "originalMessageTimestampMs": { "type": "integer" },
+        "rawMessageText": { "type": "string" },
+        "rawContactPhone": { "type": "string" },
+        "maskedContactHint": { "type": "string" },
+        "messageClass": { "type": "string", "enum": ["AVAILABLE_PROPERTIES", "TENANT_REQUIREMENTS", "FLATMATE_VACANCIES", "LOOKING_FOR_FLATMATES", "PG_AND_HOSTEL", "OTHER_IRRELEVANT"] },
+        "classificationConfidence": { "type": "integer" },
+        "extractedTitle": { "type": "string" },
+        "category": { "type": "string" },
+        "bhkType": { "type": "string" },
+        "city": { "type": "string" },
+        "locality": { "type": "string" },
+        "monthlyRentInr": { "type": "integer" },
+        "securityDepositInr": { "type": "integer" },
+        "carpetAreaSqFt": { "type": "integer" },
+        "furnishingStatus": { "type": "string" },
+        "brokerageTerms": { "type": "string" },
+        "availabilityDate": { "type": "string" },
+        "amenitiesCsv": { "type": "string" },
+        "historicalStatus": { "type": "string", "enum": ["FRESH_CONFIRMED", "NEEDS_RECONFIRMATION", "HISTORICAL"] },
+        "reviewStatus": { "type": "string", "enum": ["PENDING", "DUPLICATE", "REJECTED", "NEEDS_CONFIRMATION", "VERIFIED"] },
+        "duplicateScore": { "type": "integer" },
+        "duplicateCandidateId": { "type": "string" },
+        "duplicatePropertyId": { "type": "string" },
+        "duplicateReason": { "type": "string" },
+        "messageHash": { "type": "string" },
+        "availabilityConfirmed": { "type": "boolean" },
+        "detailsConfirmed": { "type": "boolean" },
+        "permissionConfirmed": { "type": "boolean" },
+        "adminConfirmationNote": { "type": "string" },
+        "convertedPropertyId": { "type": "string" },
+        "auditTrail": { "type": "string" },
+        "importedByUserId": { "type": "string" },
+        "importedByName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["batchId", "sourceFileName", "sourceRowNumber", "sourceReference", "rawMessageText", "messageClass", "historicalStatus", "reviewStatus", "availabilityConfirmed", "detailsConfirmed", "permissionConfirmed", "importedByUserId", "createdAt", "updatedAt"]
+    },
+    "ListingPrivate": {
+      "title": "ListingPrivate",
+      "description": "Strictly admin-only owner contact details, source WhatsApp message, and internal review notes keyed by listingId.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "ownerPhone": { "type": "string" },
+        "sourceMessage": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceProfile" },
+      "description": "Authenticated user workspace profile isolated by UID."
+    },
+    "/users/{userId}/saved_properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/SavedProperty" },
+      "description": "Saved property bookmarks scoped to user UID."
+    },
+    "/users/{userId}/listing_drafts/{draftId}": {
+      "schema": { "$ref": "#/entities/ListingDraft" },
+      "description": "Autosaved multi-step listing draft scoped to user UID."
+    },
+    "/users/{userId}/requirements/{reqId}": {
+      "schema": { "$ref": "#/entities/TenantRequirement" },
+      "description": "User's posted space requirements scoped to user UID."
+    },
+    "/users/{userId}/enquiries/{enquiryId}": {
+      "schema": { "$ref": "#/entities/EnquiryRecord" },
+      "description": "User's enquiries and CRM updates scoped to user UID."
+    },
+    "/users/{userId}/site_visits/{visitId}": {
+      "schema": { "$ref": "#/entities/SiteVisitRecord" },
+      "description": "User's scheduled site visits scoped to user UID."
+    },
+    "/users/{userId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportRecord" },
+      "description": "User-submitted listing or broker reports scoped to user UID."
+    },
+    "/users/{userId}/import_batches/{batchId}": {
+      "schema": { "$ref": "#/entities/ImportBatch" },
+      "description": "User-scoped property import batches and source audit trails."
+    },
+    "/users/{userId}/property_import_records/{recordId}": {
+      "schema": { "$ref": "#/entities/PropertyImportRecord" },
+      "description": "User-scoped imported property candidate records linked to published properties."
+    },
+    "/users/{userId}/lease_records/{leaseId}": {
+      "schema": { "$ref": "#/entities/LeaseRecord" },
+      "description": "Owner-isolated extracted rental agreements and reminders."
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit log scoped to actor UID."
+    },
+    "/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/PropertyListing" },
+      "description": "Property listings with ownerUid/admin write control and ACTIVE discovery."
+    },
+    "/properties/{propertyId}/passport_events/{eventId}": {
+      "schema": { "$ref": "#/entities/PropertyPassportEvent" },
+      "description": "Append-only property passport audit history scoped under property listings."
+    },
+    "/flatmate_listings/{flatmateId}": {
+      "schema": { "$ref": "#/entities/FlatmateListing" },
+      "description": "Separate flatmate, shared room, and replacement tenant listings."
+    },
+    "/collaborations/{collabId}": {
+      "schema": { "$ref": "#/entities/BrokerCollaboration" },
+      "description": "Permission-gated broker co-broking records scoped to participantUids."
+    },
+    "/whatsapp_import_candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/WhatsAppImportCandidate" },
+      "description": "Admin-only WhatsApp CSV candidate pool with protected PII and gated conversion to properties."
+    },
+    "/listingPrivate/{listingId}": {
+      "schema": { "$ref": "#/entities/ListingPrivate" },
+      "description": "Admin-only owner contact, source message, and internal notes isolated from public discovery."
+    }
+  }
+}
