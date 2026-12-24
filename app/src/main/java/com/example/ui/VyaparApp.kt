@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,21 +21,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AdminPanelSettings
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Dashboard
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.PeopleOutline
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -47,10 +34,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -72,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -89,8 +71,6 @@ import com.example.config.AppDataEnvironment
 import com.example.config.BuildEnvironmentBridge
 import com.example.data.model.AccessControlPolicy
 import com.example.data.model.CandidateReviewStatus
-import com.example.data.model.FlatmateIntent
-import com.example.data.model.UserRole
 import com.example.data.model.WorkspaceMode
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GuidedOnboardingDialog
@@ -110,7 +90,6 @@ import com.example.ui.screens.DuplicateCleanupScreen
 import com.example.ui.screens.ExploreScreen
 import com.example.ui.screens.FlatmateDiscoveryScreen
 import com.example.ui.screens.GuestAuthPromptSheet
-import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.InfoPageScreen
 import com.example.ui.screens.LeaseIntelligenceScreen
 import com.example.ui.screens.NotificationsScreen
@@ -119,16 +98,16 @@ import com.example.ui.screens.PostRequirementScreen
 import com.example.ui.screens.PropertyDetailScreen
 import com.example.ui.screens.PropertyImportScreen
 import com.example.ui.screens.PublishConflictDialog
-import com.example.ui.screens.SavedListingsScreen
 import com.example.ui.screens.TenantDashboardScreen
 import com.example.ui.screens.UnifiedAdminImportScreen
-import com.example.ui.screens.WelcomeScreen
 import com.example.ui.screens.WhatsAppCandidateImportScreen
 import com.example.ui.screens.signOutUser
-import com.example.ui.state.MarketplaceVertical
 import com.example.ui.state.MarketplaceViewModel
 import com.example.ui.state.PendingAuthAction
 import com.example.ui.state.PendingAuthActionStore
+import com.example.ui.station.StationBar
+import com.example.ui.station.StationRoute
+import com.example.ui.station.StationTab
 import com.example.ui.theme.LocalAppStrings
 import kotlinx.coroutines.launch
 
@@ -175,10 +154,6 @@ fun VyaparApp(viewModel: MarketplaceViewModel) {
     val publishConflict by viewModel.publishConflict.collectAsStateWithLifecycle()
     val preferredLanguage by viewModel.preferredLanguage.collectAsStateWithLifecycle()
     val onboardingCompleted by viewModel.onboardingCompleted.collectAsStateWithLifecycle()
-    val welcomeCompleted by viewModel.welcomeCompleted.collectAsStateWithLifecycle()
-    val preferredCity by viewModel.preferredCity.collectAsStateWithLifecycle()
-    val preferredLocality by viewModel.preferredLocality.collectAsStateWithLifecycle()
-    val preferredDiscoveryMode by viewModel.preferredDiscoveryMode.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -252,24 +227,6 @@ fun VyaparApp(viewModel: MarketplaceViewModel) {
         )
     }
 
-    if (isGuest && !welcomeCompleted) {
-        WelcomeScreen(
-            initialCity = preferredCity,
-            initialLocality = preferredLocality,
-            preferredLanguage = preferredLanguage,
-            onLanguageChange = viewModel::setPreferredLanguage,
-            onFindHome = { city, locality ->
-                viewModel.completeWelcome(city, locality, "HOME")
-                viewModel.updateFilter { it.copy(vertical = MarketplaceVertical.RESIDENTIAL) }
-            },
-            onFindFlatmate = { city, locality ->
-                viewModel.completeWelcome(city, locality, "FLATMATE")
-            },
-            onSignInClick = { requireAuth(null) }
-        )
-        return
-    }
-
     if (!isGuest && !onboardingCompleted) {
         GuidedOnboardingDialog(
             initialUser = activeUser,
@@ -292,10 +249,9 @@ fun VyaparApp(viewModel: MarketplaceViewModel) {
     val unreadCount = remember(notifications, isGuest) {
         if (isGuest) 0 else notifications.count { !it.isRead }
     }
+    // Home and Saved are the station screens. They draw edge to edge with their own bottom bar.
     val showTopLevelChrome = currentRoute in listOf(
-        Routes.HOME,
         Routes.EXPLORE,
-        Routes.SAVED,
         Routes.FLATMATES,
         Routes.WORKSPACE,
         Routes.ACCOUNT
@@ -312,16 +268,20 @@ fun VyaparApp(viewModel: MarketplaceViewModel) {
         else -> strings.tenantLabel
     }
 
-    val topDestinations = listOf(
-        Triple(Routes.HOME, strings.navHome, Pair(Icons.Filled.Home, Icons.Outlined.Home)),
-        Triple(Routes.EXPLORE, strings.navExplore, Pair(Icons.Filled.Search, Icons.Outlined.Search)),
-        Triple(Routes.SAVED, strings.navSaved, Pair(Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder)),
-        Triple(Routes.ACCOUNT, strings.navAccount, Pair(Icons.Filled.AccountCircle, Icons.Outlined.AccountCircle))
-    )
+    fun openTab(tab: StationTab) {
+        val route = when (tab) {
+            StationTab.FIND -> Routes.HOME
+            StationTab.SAVED -> Routes.SAVED
+            StationTab.ACCOUNT -> Routes.ACCOUNT
+        }
+        navController.navigate(route) {
+            popUpTo(Routes.HOME) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWideScreen = maxWidth >= 600.dp
-
+    Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -408,30 +368,12 @@ fun VyaparApp(viewModel: MarketplaceViewModel) {
                 }
             },
             bottomBar = {
-                if (showTopLevelChrome && !isWideScreen) {
-                    NavigationBar {
-                        topDestinations.forEach { (route, label, icons) ->
-                            val selected = currentRoute == route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = {
-                                    navController.navigate(route) {
-                                        popUpTo(Routes.HOME) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) icons.first else icons.second,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                modifier = Modifier.testTag("nav_tab_$route")
-                            )
-                        }
-                    }
+                if (showTopLevelChrome) {
+                    StationBar(
+                        selected = if (currentRoute == Routes.EXPLORE) StationTab.FIND else StationTab.ACCOUNT,
+                        isHindi = preferredLanguage == "hi",
+                        onSelect = { openTab(it) }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -440,31 +382,6 @@ fun VyaparApp(viewModel: MarketplaceViewModel) {
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (showTopLevelChrome && isWideScreen) {
-                    NavigationRail {
-                        topDestinations.forEach { (route, label, icons) ->
-                            val selected = currentRoute == route
-                            NavigationRailItem(
-                                selected = selected,
-                                onClick = {
-                                    navController.navigate(route) {
-                                        popUpTo(Routes.HOME) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) icons.first else icons.second,
-                                        contentDescription = label
-                                    )
-                                },
-                                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            )
-                        }
-                    }
-                }
-
                 NavHost(
                     navController = navController,
                     startDestination = Routes.HOME,
@@ -473,115 +390,7 @@ fun VyaparApp(viewModel: MarketplaceViewModel) {
                         .widthIn(max = 960.dp)
                 ) {
                     composable(Routes.HOME) {
-                        val allProperties by viewModel.allProperties.collectAsStateWithLifecycle()
-                        val allFlatmates by viewModel.allFlatmates.collectAsStateWithLifecycle()
-                        val savedIds by viewModel.savedPropertyIds.collectAsStateWithLifecycle()
-                        val compareIds by viewModel.comparePropertyIds.collectAsStateWithLifecycle()
-                        val recentlyViewedIds by viewModel.recentlyViewedIds.collectAsStateWithLifecycle()
-                        val showSqMeters by viewModel.showSqMeters.collectAsStateWithLifecycle()
-                        val publicPropsFeed by viewModel.publicPropertiesFeed.collectAsStateWithLifecycle()
-
-                        HomeScreen(
-                            properties = allProperties,
-                            flatmates = allFlatmates,
-                            savedIds = savedIds,
-                            compareIds = compareIds,
-                            recentlyViewedIds = recentlyViewedIds,
-                            showSqMeters = showSqMeters,
-                            selectedCity = preferredCity,
-                            selectedLocality = preferredLocality,
-                            discoveryMode = preferredDiscoveryMode,
-                            isLoadingFeed = publicPropsFeed.isLoadingInitial,
-                            onDiscoveryModeChange = viewModel::setPreferredDiscoveryMode,
-                            onSelectLocation = viewModel::updatePreferredLocation,
-                            onSearchSubmit = { city, category, maxBudget, bhk ->
-                                viewModel.updateFilter {
-                                    it.copy(
-                                        vertical = if (category != null && category.isCommercial) {
-                                            MarketplaceVertical.COMMERCIAL
-                                        } else {
-                                            MarketplaceVertical.RESIDENTIAL
-                                        },
-                                        city = city,
-                                        category = category,
-                                        maxRentInr = maxBudget,
-                                        selectedBhk = bhk
-                                    )
-                                }
-                                navController.navigate(Routes.EXPLORE) { launchSingleTop = true }
-                            },
-                            onQuickNaturalSearch = { parsed ->
-                                viewModel.updateFilter {
-                                    it.copy(
-                                        vertical = if (parsed.category != null && parsed.category.isCommercial) {
-                                            MarketplaceVertical.COMMERCIAL
-                                        } else {
-                                            MarketplaceVertical.RESIDENTIAL
-                                        },
-                                        query = parsed.pinCode.ifBlank { "" },
-                                        city = parsed.city,
-                                        category = parsed.category,
-                                        maxRentInr = parsed.maxRentInr,
-                                        selectedBhk = parsed.bhk,
-                                        zeroBrokerageOnly = parsed.zeroBrokerageOnly
-                                    )
-                                }
-                                navController.navigate(Routes.EXPLORE) { launchSingleTop = true }
-                            },
-                            onOpenProperty = { id -> navController.navigate("property/$id") },
-                            onToggleSave = { id ->
-                                if (isGuest) requireAuth(PendingAuthAction.SaveProperty(id))
-                                else viewModel.toggleSaveProperty(id)
-                            },
-                            onToggleCompare = viewModel::toggleCompareProperty,
-                            onNavigateExploreResidential = {
-                                viewModel.updateFilter { it.copy(vertical = MarketplaceVertical.RESIDENTIAL) }
-                                navController.navigate(Routes.EXPLORE) { launchSingleTop = true }
-                            },
-                            onNavigateExploreCategory = { category ->
-                                viewModel.updateFilter {
-                                    it.copy(
-                                        vertical = if (category.isCommercial) MarketplaceVertical.COMMERCIAL else MarketplaceVertical.RESIDENTIAL,
-                                        category = category
-                                    )
-                                }
-                                navController.navigate(Routes.EXPLORE) { launchSingleTop = true }
-                            },
-                            onNavigateExploreCommercial = {
-                                viewModel.updateFilter {
-                                    it.copy(
-                                        vertical = MarketplaceVertical.COMMERCIAL,
-                                        category = null,
-                                        selectedBhk = null
-                                    )
-                                }
-                                navController.navigate(Routes.EXPLORE) { launchSingleTop = true }
-                            },
-                            onNavigateFlatmates = {
-                                navController.navigate(Routes.FLATMATES) { launchSingleTop = true }
-                            },
-                            onOpenFlatmateWithIntent = { intent ->
-                                viewModel.updateFlatmateFilter { it.copy(intent = intent) }
-                                navController.navigate(Routes.FLATMATES) { launchSingleTop = true }
-                            },
-                            onPostFlatmateNeed = {
-                                if (isGuest) requireAuth(PendingAuthAction.PostFlatmateNeed)
-                                else navController.navigate(Routes.FLATMATES) { launchSingleTop = true }
-                            },
-                            onNavigatePostRequirement = {
-                                if (isGuest) requireAuth(PendingAuthAction.PostRequirement)
-                                else navController.navigate(Routes.POST_REQUIREMENT)
-                            },
-                            onNavigatePostListing = {
-                                if (isGuest) requireAuth(PendingAuthAction.PostListing)
-                                else navController.navigate(Routes.POST_LISTING)
-                            },
-                            onNavigateManageRental = {
-                                if (isGuest) requireAuth(PendingAuthAction.OpenWorkspace)
-                                else navController.navigate(Routes.LEASE_INTELLIGENCE)
-                            },
-                            onNavigateInfoPage = { key -> navController.navigate("info/$key") }
-                        )
+                        StationRoute(viewModel, StationTab.FIND, isGuest, onTab = { openTab(it) })
                     }
 
                     composable(Routes.EXPLORE) {
@@ -630,31 +439,7 @@ fun VyaparApp(viewModel: MarketplaceViewModel) {
                     }
 
                     composable(Routes.SAVED) {
-                        val allProperties by viewModel.allProperties.collectAsStateWithLifecycle()
-                        val savedIds by viewModel.savedPropertyIds.collectAsStateWithLifecycle()
-                        val compareIds by viewModel.comparePropertyIds.collectAsStateWithLifecycle()
-                        val showSqMeters by viewModel.showSqMeters.collectAsStateWithLifecycle()
-                        SavedListingsScreen(
-                            properties = allProperties,
-                            savedIds = savedIds,
-                            compareIds = compareIds,
-                            showSqMeters = showSqMeters,
-                            isGuest = isGuest,
-                            onOpenProperty = { propId -> navController.navigate("property/$propId") },
-                            onToggleSave = { propId ->
-                                if (isGuest) requireAuth(PendingAuthAction.SaveProperty(propId))
-                                else viewModel.toggleSaveProperty(propId)
-                            },
-                            onToggleCompare = viewModel::toggleCompareProperty,
-                            onBrowseHomes = {
-                                navController.navigate(Routes.EXPLORE) { launchSingleTop = true }
-                            },
-                            onOpenWorkspace = {
-                                if (isGuest) requireAuth(PendingAuthAction.OpenWorkspace)
-                                else navController.navigate(Routes.WORKSPACE) { launchSingleTop = true }
-                            },
-                            onSignInClick = { requireAuth(null) }
-                        )
+                        StationRoute(viewModel, StationTab.SAVED, isGuest, onTab = { openTab(it) })
                     }
 
                     composable(Routes.FLATMATES) {
