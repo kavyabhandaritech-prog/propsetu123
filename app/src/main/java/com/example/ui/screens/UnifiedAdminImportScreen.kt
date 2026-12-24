@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -29,6 +30,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -74,8 +76,10 @@ fun UnifiedAdminImportScreen(
     val summary by viewModel.adminImportSummary.collectAsStateWithLifecycle()
 
     var selectedTab by remember { mutableIntStateOf(0) } // 0=CSV, 1=WhatsApp, 2=Requirements
+    var pastedCsvText by remember { mutableStateOf("") }
     var pastedWhatsAppText by remember { mutableStateOf("") }
     var pickedWhatsAppUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var reviewFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Ready, 2=Red, 3=Yellow
 
     val templateCreateLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -125,12 +129,20 @@ fun UnifiedAdminImportScreen(
                     }
                 },
                 actions = {
-                    if (reviewRows.isNotEmpty() || importedRequirements.isNotEmpty() || csvDoc != null) {
+                    if (
+                        reviewRows.isNotEmpty() ||
+                        importedRequirements.isNotEmpty() ||
+                        csvDoc != null ||
+                        pastedCsvText.isNotBlank() ||
+                        pastedWhatsAppText.isNotBlank()
+                    ) {
                         TextButton(
                             onClick = {
                                 viewModel.clearAdminImportSession()
+                                pastedCsvText = ""
                                 pastedWhatsAppText = ""
                                 pickedWhatsAppUris = emptyList()
+                                reviewFilter = 0
                             },
                             modifier = Modifier.testTag("admin_import_reset_btn")
                         ) {
@@ -141,6 +153,20 @@ fun UnifiedAdminImportScreen(
             )
         }
     ) { innerPadding ->
+        val redCount = remember(reviewRows) { reviewRows.count { it.hasRedFlag } }
+        val yellowCount = remember(reviewRows) { reviewRows.count { it.hasYellowFlag } }
+        val readyCount = remember(reviewRows) { reviewRows.count { !it.hasRedFlag } }
+        val selectedCount = remember(reviewRows) { reviewRows.count { it.selected } }
+        val allSelected = remember(reviewRows) { reviewRows.isNotEmpty() && reviewRows.all { it.selected } }
+        val filteredReviewRows = remember(reviewRows, reviewFilter) {
+            when (reviewFilter) {
+                1 -> reviewRows.filter { !it.hasRedFlag }
+                2 -> reviewRows.filter { it.hasRedFlag }
+                3 -> reviewRows.filter { it.hasYellowFlag }
+                else -> reviewRows
+            }
+        }
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -308,6 +334,30 @@ fun UnifiedAdminImportScreen(
                                         Text("Upload .csv", maxLines = 1)
                                     }
                                 }
+                                OutlinedTextField(
+                                    value = pastedCsvText,
+                                    onValueChange = { pastedCsvText = it },
+                                    label = { Text("Or paste CSV text") },
+                                    placeholder = { Text("Paste CSV header + rows here…") },
+                                    minLines = 3,
+                                    maxLines = 5,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("admin_csv_paste_input")
+                                )
+                                Button(
+                                    onClick = {
+                                        reviewFilter = 0
+                                        viewModel.loadAdminCsvText(pastedCsvText, "pasted.csv")
+                                    },
+                                    enabled = !status.isProcessing && pastedCsvText.isNotBlank(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("admin_csv_parse_pasted_btn")
+                                ) {
+                                    Text("Parse pasted CSV", maxLines = 1)
+                                }
                             }
                         }
                     }
@@ -420,11 +470,6 @@ fun UnifiedAdminImportScreen(
             // 4. Shared Review Screen (shown for both CSV and WhatsApp before any save)
             if (selectedTab != 2 && reviewRows.isNotEmpty()) {
                 item {
-                    val redCount = reviewRows.count { it.hasRedFlag }
-                    val yellowCount = reviewRows.count { it.hasYellowFlag }
-                    val selectedCount = reviewRows.count { it.selected }
-                    val allSelected = reviewRows.all { it.selected }
-
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                         shape = RoundedCornerShape(14.dp),
@@ -455,10 +500,29 @@ fun UnifiedAdminImportScreen(
                                 }
                             }
                             Text(
-                                text = "Red: $redCount missing required  •  Yellow: $yellowCount unsure price / duplicate",
+                                text = "Ready: $readyCount  •  Red: $redCount missing required  •  Yellow: $yellowCount unsure price / duplicate",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                val filterOptions = listOf(
+                                    0 to "All (${reviewRows.size})",
+                                    1 to "Ready ($readyCount)",
+                                    2 to "Missing Fix ($redCount)",
+                                    3 to "Check/Dup ($yellowCount)"
+                                )
+                                items(filterOptions, key = { it.first }) { (idx, label) ->
+                                    FilterChip(
+                                        selected = reviewFilter == idx,
+                                        onClick = { reviewFilter = idx },
+                                        label = { Text(label, maxLines = 1) },
+                                        modifier = Modifier.testTag("admin_review_filter_$idx")
+                                    )
+                                }
+                            }
                             Button(
                                 onClick = { viewModel.importSelectedAdminReviewRows() },
                                 enabled = !status.isProcessing && selectedCount > 0,
@@ -473,7 +537,7 @@ fun UnifiedAdminImportScreen(
                     }
                 }
 
-                items(reviewRows, key = { it.rowId }) { row ->
+                items(filteredReviewRows, key = { it.rowId }) { row ->
                     AdminImportReviewRowCard(
                         row = row,
                         onUpdate = viewModel::updateAdminImportReviewRow,

@@ -307,31 +307,29 @@ object AdminImportEngine {
             it.trim().lowercase(Locale.ROOT).replace(" ", "_").replace("-", "_")
         }
         val aliases = mapOf(
-            AdminTemplateField.LISTING_CODE to listOf("listing_code", "code", "ref_code", "id", "listing_id"),
+            AdminTemplateField.LISTING_CODE to listOf("listing_code", "source_reference", "ref_code", "reference", "ref", "code", "id", "listing_id"),
             AdminTemplateField.TITLE to listOf("title", "heading", "property_title", "name"),
             AdminTemplateField.PURPOSE to listOf("purpose", "transaction", "listing_for", "rent_or_sale", "type"),
             AdminTemplateField.PROPERTY_TYPE to listOf("property_type", "category", "property_category"),
-            AdminTemplateField.BHK to listOf("bhk", "configuration", "bhk_type", "rooms"),
-            AdminTemplateField.PRICE to listOf("price", "rent", "monthly_rent", "rate", "amount", "asking_price"),
+            AdminTemplateField.BHK to listOf("bhk", "bhk_mentioned", "configuration", "bhk_type", "rooms"),
+            AdminTemplateField.PRICE to listOf("price", "rent_amount_inr_candidate", "monthly_rent_inr", "monthly_rent", "rent_amount", "rent", "rate", "amount", "asking_price"),
             AdminTemplateField.DEPOSIT to listOf("deposit", "security_deposit"),
             AdminTemplateField.AREA_SQFT to listOf("area_sqft", "area", "sqft", "carpet_area", "size"),
             AdminTemplateField.FURNISHING to listOf("furnishing", "furnished", "furnishing_status"),
             AdminTemplateField.FLOOR to listOf("floor", "floor_label", "floor_no"),
-            AdminTemplateField.LOCALITY to listOf("locality", "area_name", "location", "sector", "neighborhood"),
+            AdminTemplateField.LOCALITY to listOf("locality", "area_mentions", "area_name", "location", "sector", "neighborhood"),
             AdminTemplateField.CITY to listOf("city", "town"),
-            AdminTemplateField.AVAILABLE_FROM to listOf("available_from", "possession", "move_in", "availability"),
-            AdminTemplateField.DESCRIPTION to listOf("description", "details", "remarks", "about"),
+            AdminTemplateField.AVAILABLE_FROM to listOf("available_from", "availability_date", "possession", "move_in", "availability"),
+            AdminTemplateField.DESCRIPTION to listOf("description", "raw_message_text", "message_text", "raw_message", "details", "remarks", "about"),
             AdminTemplateField.PHOTO_URLS to listOf("photo_urls", "photos", "images", "image_urls"),
-            AdminTemplateField.OWNER_NAME to listOf("owner_name", "contact_name", "owner", "landlord"),
-            AdminTemplateField.OWNER_PHONE to listOf("owner_phone", "phone", "mobile", "contact", "contact_number")
+            AdminTemplateField.OWNER_NAME to listOf("owner_name", "contact_name", "sender_name", "sender", "owner", "landlord"),
+            AdminTemplateField.OWNER_PHONE to listOf("owner_phone", "phone", "mobile", "phone_number", "contact_number", "contact")
         )
         val usedIndices = mutableSetOf<Int>()
         val resultMap = mutableMapOf<AdminTemplateField, Int?>()
         for (field in AdminTemplateField.entries) {
             val idx = aliases[field].orEmpty().firstNotNullOfOrNull { alias ->
-                val found = normalized.indexOfFirst { it == alias && it !in usedIndices.map { ui -> normalized[ui] } }
-                val exact = normalized.withIndex().firstOrNull { (i, h) -> i !in usedIndices && h == alias }?.index
-                exact ?: found.takeIf { it >= 0 && it !in usedIndices }
+                normalized.withIndex().firstOrNull { (i, h) -> i !in usedIndices && h == alias }?.index
             }
             if (idx != null) usedIndices.add(idx)
             resultMap[field] = idx
@@ -386,9 +384,10 @@ object AdminImportEngine {
             "flatmate" in lower || "roommate" in lower -> PropertyCategory.FLATMATE_SHARE
             "pg" in lower || "paying guest" in lower -> PropertyCategory.PG_COLIVING
             "hostel" in lower -> PropertyCategory.HOSTEL
+            "shared" in lower || "hall sharing" in lower || "twin" in lower || "triple" in lower -> PropertyCategory.SHARED_ROOM
             "independent" in lower || "villa" in lower || "bungalow" in lower || "house" in lower -> PropertyCategory.INDEPENDENT_HOUSE
             "studio" in lower || "1rk" in lower -> PropertyCategory.STUDIO_APARTMENT
-            "single room" in lower || "room" in lower -> PropertyCategory.SINGLE_ROOM
+            "single room" in lower || "private room" in lower || "room" in lower -> PropertyCategory.SINGLE_ROOM
             "cowork" in lower -> PropertyCategory.COWORKING
             "office" in lower || "it park" in lower -> PropertyCategory.OFFICE_SPACE
             "shop" in lower || "retail" in lower -> PropertyCategory.RETAIL_SHOP
@@ -427,25 +426,59 @@ object AdminImportEngine {
         existingProperties: List<PropertyEntity>,
         existingPrivates: Map<String, ListingPrivateEntity>
     ): List<AdminImportReviewRow> {
+        val normHeaders = doc.headers.map {
+            it.trim().lowercase(Locale.ROOT).replace(" ", "_").replace("-", "_")
+        }
+        val priceHeaderNorm = mapping.columnIndexByField[AdminTemplateField.PRICE]
+            ?.let { normHeaders.getOrNull(it).orEmpty() }
+            .orEmpty()
+        val messageClassIdx = normHeaders.indexOfFirst { it == "message_class" || it == "classification" }.takeIf { it >= 0 }
+        val extractionNoteIdx = normHeaders.indexOfFirst { it == "extraction_note" || it == "notes" || it == "note" }.takeIf { it >= 0 }
+        val brokerageIdx = normHeaders.indexOfFirst { it == "brokerage" }.takeIf { it >= 0 }
+        val sourceGroupIdx = normHeaders.indexOfFirst { it == "source_group" || it == "group" || it == "group_name" }.takeIf { it >= 0 }
+        val postedAtIdx = normHeaders.indexOfFirst { it == "posted_at" || it == "date" || it == "message_date" }.takeIf { it >= 0 }
+        val rawMsgIdx = normHeaders.indexOfFirst { it == "raw_message_text" || it == "raw_message" }.takeIf { it >= 0 }
+
         fun cell(row: List<String>, field: AdminTemplateField): String {
             val idx = mapping.columnIndexByField[field] ?: return ""
             return row.getOrNull(idx)?.trim().orEmpty()
         }
+
+        fun extra(row: List<String>, idx: Int?): String =
+            if (idx != null) row.getOrNull(idx)?.trim().orEmpty() else ""
+
         return doc.rows.mapIndexed { index, row ->
             val rawPrice = cell(row, AdminTemplateField.PRICE)
             val parsedPrice = parseIndianPriceInr(rawPrice)
             val unsurePrice = rawPrice.isNotBlank() && parsedPrice == null
+            val messageClass = extra(row, messageClassIdx)
+            val rawTitle = cell(row, AdminTemplateField.TITLE)
+            val rawDesc = cell(row, AdminTemplateField.DESCRIPTION)
             val rawPurpose = cell(row, AdminTemplateField.PURPOSE)
-            val parsedPurpose = parsePurpose(rawPurpose)
+            val parsedPurpose = parsePurpose(rawPurpose).ifBlank {
+                if (mapping.columnIndexByField[AdminTemplateField.PURPOSE] == null) {
+                    val combinedLower = "$rawTitle $rawDesc".lowercase(Locale.ROOT)
+                    when {
+                        "for sale" in combinedLower || "resale" in combinedLower -> "sale"
+                        "rent" in priceHeaderNorm ||
+                            "rent" in messageClass.lowercase(Locale.ROOT) ||
+                            "pg" in messageClass.lowercase(Locale.ROOT) ||
+                            "flatmate" in messageClass.lowercase(Locale.ROOT) ||
+                            "available" in messageClass.lowercase(Locale.ROOT) -> "rent"
+                        else -> ""
+                    }
+                } else {
+                    ""
+                }
+            }
             val rawPropType = cell(row, AdminTemplateField.PROPERTY_TYPE)
-            val parsedCat = parseCategory(rawPropType)
+            val parsedCat = parseCategory(rawPropType) ?: parseCategory(messageClass)
             val bhk = parseBhk(cell(row, AdminTemplateField.BHK))
             val deposit = parseIndianPriceInr(cell(row, AdminTemplateField.DEPOSIT)) ?: 0L
             val area = cell(row, AdminTemplateField.AREA_SQFT).filter(Char::isDigit).toIntOrNull() ?: 0
             val furnishing = parseFurnishing(cell(row, AdminTemplateField.FURNISHING))
             val locality = cell(row, AdminTemplateField.LOCALITY)
             val city = cell(row, AdminTemplateField.CITY)
-            val rawTitle = cell(row, AdminTemplateField.TITLE)
             val cleanTitle = stripPhoneNumbersForPublicText(rawTitle).ifBlank {
                 listOfNotNull(
                     bhk.takeIf { it != BhkType.NOT_APPLICABLE }?.shortLabel,
@@ -453,12 +486,31 @@ object AdminImportEngine {
                     locality.takeIf { it.isNotBlank() }?.let { "in $it" }
                 ).joinToString(" ").ifBlank { "Property Listing" }
             }
-            val cleanDesc = stripPhoneNumbersForPublicText(cell(row, AdminTemplateField.DESCRIPTION))
+            val brokerageText = extra(row, brokerageIdx)
+            val cleanDescBase = stripPhoneNumbersForPublicText(rawDesc)
+            val cleanDesc = if (brokerageText.isNotBlank() &&
+                !brokerageText.equals("Ask poster", ignoreCase = true) &&
+                !cleanDescBase.contains(brokerageText, ignoreCase = true)
+            ) {
+                if (cleanDescBase.isBlank()) brokerageText else "$cleanDescBase • $brokerageText"
+            } else {
+                cleanDescBase
+            }
             val photos = cell(row, AdminTemplateField.PHOTO_URLS)
                 .split("|", ",")
                 .map { it.trim() }
                 .filter { it.startsWith("https://") || it.startsWith("http://") || it.startsWith("drawable:") }
                 .joinToString(",")
+            val extractionNote = extra(row, extractionNoteIdx)
+            val sourceGroup = extra(row, sourceGroupIdx)
+            val postedAt = extra(row, postedAtIdx)
+            val rawMsg = extra(row, rawMsgIdx).ifBlank { rawDesc }
+            val formattedSourceMsg = buildString {
+                if (postedAt.isNotBlank()) append("[$postedAt] ")
+                if (sourceGroup.isNotBlank()) append("($sourceGroup) ")
+                if (rawMsg.isNotBlank()) append(rawMsg)
+                else append("CSV Row #${index + 2} (${doc.fileName}): ${row.joinToString(" | ")}")
+            }.trim()
 
             val baseRow = AdminImportReviewRow(
                 sourceKind = AdminImportSourceKind.CSV,
@@ -482,8 +534,8 @@ object AdminImportEngine {
                 photoUrlsCsv = photos,
                 ownerName = cell(row, AdminTemplateField.OWNER_NAME),
                 ownerPhone = cell(row, AdminTemplateField.OWNER_PHONE),
-                sourceMessage = "CSV Row #${index + 2} (${doc.fileName}): ${row.joinToString(" | ")}",
-                notes = ""
+                sourceMessage = formattedSourceMsg,
+                notes = extractionNote
             )
             evaluateReviewRow(baseRow, existingProperties, existingPrivates).let {
                 it.copy(selected = !it.hasRedFlag)

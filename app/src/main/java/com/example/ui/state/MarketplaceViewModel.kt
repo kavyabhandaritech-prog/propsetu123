@@ -6117,6 +6117,20 @@ class MarketplaceViewModel(
         }
     }
 
+    fun loadAdminCsvText(csvText: String, sourceName: String = "pasted.csv") {
+        if (!isVerifiedAdmin.value) {
+            _adminImportStatus.value = ImportProgressState(errorMessage = "Restricted to verified Admin (${AccessControlPolicy.AUTHORIZED_ADMIN_EMAIL}).")
+            return
+        }
+        if (csvText.isBlank()) {
+            _adminImportStatus.value = ImportProgressState(errorMessage = "Paste CSV text first.")
+            return
+        }
+        viewModelScope.launch {
+            parseAndStageAdminCsv(fileName = sourceName, csvText = csvText)
+        }
+    }
+
     fun loadAdminCsvFile(context: Context, uri: Uri) {
         if (!isVerifiedAdmin.value) {
             _adminImportStatus.value = ImportProgressState(errorMessage = "Restricted to verified Admin (${AccessControlPolicy.AUTHORIZED_ADMIN_EMAIL}).")
@@ -6137,38 +6151,7 @@ class MarketplaceViewModel(
                     _adminImportStatus.value = ImportProgressState(errorMessage = "Selected CSV file is empty or unreadable.")
                     return@launch
                 }
-                val doc = withContext(Dispatchers.Default) {
-                    AdminImportEngine.parseCsvDocument(fileName, rawBytes.toString(Charsets.UTF_8))
-                }
-                if (doc.headers.isEmpty() || doc.rows.isEmpty()) {
-                    _adminImportStatus.value = ImportProgressState(errorMessage = "CSV has no data rows to import.")
-                    return@launch
-                }
-                _adminCsvDoc.value = doc
-                if (!doc.needsManualMapping) {
-                    val rows = withContext(Dispatchers.Default) {
-                        AdminImportEngine.buildReviewRowsFromCsv(
-                            doc = doc,
-                            mapping = doc.mapping,
-                            existingProperties = allProperties.value,
-                            existingPrivates = listingPrivateMap.value
-                        )
-                    }
-                    _adminImportReviewRows.value = rows
-                    _adminImportStatus.value = ImportProgressState(
-                        isProcessing = false,
-                        processed = rows.size,
-                        total = rows.size,
-                        statusLabel = "Loaded ${rows.size} row(s) from $fileName for review (not saved yet)."
-                    )
-                } else {
-                    _adminImportStatus.value = ImportProgressState(
-                        isProcessing = false,
-                        processed = 0,
-                        total = doc.rows.size,
-                        statusLabel = "Map columns for $fileName (${doc.rows.size} rows found)."
-                    )
-                }
+                parseAndStageAdminCsv(fileName = fileName, csvText = rawBytes.toString(Charsets.UTF_8))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -6176,6 +6159,56 @@ class MarketplaceViewModel(
                     errorMessage = e.localizedMessage ?: "Failed to parse CSV file."
                 )
             }
+        }
+    }
+
+    private suspend fun parseAndStageAdminCsv(fileName: String, csvText: String) {
+        _adminImportSummary.value = null
+        _adminImportStatus.value = ImportProgressState(
+            isProcessing = true,
+            statusLabel = "Parsing CSV rows…"
+        )
+        try {
+            val doc = withContext(Dispatchers.Default) {
+                AdminImportEngine.parseCsvDocument(fileName, csvText)
+            }
+            if (doc.headers.isEmpty() || doc.rows.isEmpty()) {
+                _adminImportStatus.value = ImportProgressState(errorMessage = "CSV has no data rows to import.")
+                return
+            }
+            _adminCsvDoc.value = doc
+            if (!doc.needsManualMapping) {
+                val rows = withContext(Dispatchers.Default) {
+                    AdminImportEngine.buildReviewRowsFromCsv(
+                        doc = doc,
+                        mapping = doc.mapping,
+                        existingProperties = allProperties.value,
+                        existingPrivates = listingPrivateMap.value
+                    )
+                }
+                val redCount = rows.count { it.hasRedFlag }
+                val readyCount = rows.size - redCount
+                _adminImportReviewRows.value = rows
+                _adminImportStatus.value = ImportProgressState(
+                    isProcessing = false,
+                    processed = rows.size,
+                    total = rows.size,
+                    statusLabel = "Loaded ${rows.size} row(s) from $fileName: $readyCount ready, $redCount need attention (not saved yet)."
+                )
+            } else {
+                _adminImportStatus.value = ImportProgressState(
+                    isProcessing = false,
+                    processed = 0,
+                    total = doc.rows.size,
+                    statusLabel = "Map columns for $fileName (${doc.rows.size} rows found)."
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _adminImportStatus.value = ImportProgressState(
+                errorMessage = e.localizedMessage ?: "Failed to parse CSV."
+            )
         }
     }
 

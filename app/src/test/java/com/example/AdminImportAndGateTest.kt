@@ -24,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -259,5 +260,52 @@ class AdminImportAndGateTest {
         }
         sqliteDb.close()
         context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun `pasted 227 row Mumbai WhatsApp CSV auto-maps cleanly and flags only missing price rows`() {
+        val candidatePaths = listOf(
+            "public/assets/aistudio/Paste_December_25__2026_-_12_29AM_2bad16f3",
+            "../public/assets/aistudio/Paste_December_25__2026_-_12_29AM_2bad16f3"
+        )
+        val csvFile = candidatePaths.map(::File).firstOrNull { it.exists() }
+        assertTrue("Expected pasted CSV fixture to exist", csvFile != null)
+
+        val csvText = csvFile!!.readText()
+        val doc = AdminImportEngine.parseCsvDocument("pasted.csv", csvText)
+        assertFalse("All required columns should auto-map cleanly", doc.needsManualMapping)
+        assertEquals(227, doc.rows.size)
+
+        val rows = AdminImportEngine.buildReviewRowsFromCsv(
+            doc = doc,
+            mapping = doc.mapping,
+            existingProperties = emptyList(),
+            existingPrivates = emptyMap()
+        )
+        assertEquals(227, rows.size)
+
+        val readyRows = rows.filter { !it.hasRedFlag }
+        val redRows = rows.filter { it.hasRedFlag }
+        assertEquals(219, readyRows.size)
+        assertEquals(8, redRows.size)
+        assertEquals(
+            setOf("PS-034", "PS-074", "PS-075", "PS-083", "PS-084", "PS-085", "PS-093", "PS-172"),
+            redRows.map { it.listingCode }.toSet()
+        )
+        assertTrue(redRows.all { !it.selected && it.missingRequiredFields.contains("price") })
+        assertTrue(readyRows.all { it.selected && it.purpose == "rent" && it.priceInr > 0L })
+
+        val ps001 = rows.first { it.listingCode == "PS-001" }
+        assertEquals(PropertyCategory.PG_COLIVING, ps001.category)
+        assertEquals("rent", ps001.purpose)
+        assertEquals(17_500L, ps001.priceInr)
+        assertEquals("9022190225", ps001.ownerPhone)
+        assertTrue(ps001.notes.isNotBlank())
+        assertTrue(ps001.sourceMessage.isNotBlank())
+        assertFalse(ps001.description.contains("9022190225"))
+
+        val ps002 = rows.first { it.listingCode == "PS-002" }
+        assertEquals(PropertyCategory.SHARED_ROOM, ps002.category)
+        assertEquals(BhkType.BHK_1, ps002.bhk)
     }
 }
