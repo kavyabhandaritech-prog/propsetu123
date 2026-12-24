@@ -1,0 +1,2148 @@
+# PropSetu: final UI and all changes
+
+You are working on my native Android app (Kotlin, Jetpack Compose). The design is finished. Your job is to put this exact code in the app, build it and run it.
+
+## Rules
+1. Copy the code below exactly. Do not redesign, shorten, rename or "improve" it.
+2. If a file below already exists with the same content, leave it and go to the next step.
+3. Do not bring back cards, "New today", "Near metro", rounded boxes, stock photos, blue or navy colours, or sample flats.
+4. If there is a build error, fix only that error with the smallest change.
+5. Do not change Admin features, CSV import, Firestore rules, sign-in, applicationId or signing.
+6. Never show an owner's name or phone number on a public screen. The only public number is PropSetu's own, in StationRoute.kt.
+
+## Step 1: Fonts
+The app needs `anek_regular.ttf`, `anek_medium.ttf`, `anek_semibold.ttf` and `anek_bold.ttf` in `app/src/main/res/font/`. They are in my GitHub repo `propsetu123`.
+If they are missing here and you cannot get them, do not stop. In `StationParts.kt`, use `R.font.plus_jakarta_sans` in all four `Font(...)` lines for now, and tell me.
+
+## Step 2: Create these files
+
+### `app/src/main/java/com/example/ui/station/StationHomes.kt`
+```kotlin
+package com.example.ui.station
+
+import com.example.data.model.BhkType
+import com.example.data.model.FlatmateIntent
+import com.example.data.model.FlatmateListingEntity
+import com.example.data.model.FurnishingStatus
+import com.example.data.model.HistoricalDataStatus
+import com.example.data.model.ListingStatus
+import com.example.data.model.OccupancyType
+import com.example.data.model.PropertyCategory
+import com.example.data.model.PropertyEntity
+import com.example.data.model.RoomSharingType
+
+/*
+ * Turns public listings into simple homes grouped by railway station.
+ * No screen code here, so it can be tested alone. It never invents a fact: unknown values stay null.
+ */
+
+enum class HomeKind { FLAT, ROOM, SHARING, PG }
+enum class RentPer { PERSON, ROOM, FLAT, TOTAL }
+enum class HomeFor { WOMEN, MEN }
+
+data class Place(val name: String, val hindi: String, val order: Int, val isStation: Boolean, val alias: String = "") {
+    val key: String get() = name.lowercase()
+}
+
+/** Distance to the station. Minutes are kept when the post gives walking time instead of metres. */
+data class StationDistance(val metres: Int, val minutes: Int? = null)
+
+data class StationHome(
+    val id: String,
+    val isFlatmatePost: Boolean,
+    val code: String,
+    val kind: HomeKind,
+    val about: String,
+    val size: String?,
+    val who: HomeFor?,
+    val rent: Long,
+    val deposit: Long,
+    val per: RentPer?,
+    val people: Int?,
+    val furnishing: FurnishingStatus?,
+    val areaSqFt: Int?,
+    val brokerage: Boolean?,
+    val photos: List<String>,
+    val place: Place,
+    val locality: String,
+    val freeFrom: String?,
+    val distance: StationDistance?
+)
+
+data class PlaceGroup(val place: Place, val homes: List<StationHome>) {
+    val count: Int get() = homes.size
+    val lowestRent: Long? = homes.map { it.rent }.filter { it > 0 }.minOrNull()
+}
+
+data class HomeFilter(val kind: HomeKind? = null, val maxRent: Long = 0L, val who: HomeFor? = null) {
+    fun matches(h: StationHome): Boolean =
+        (kind == null || h.kind == kind) &&
+            (maxRent <= 0L || h.rent in 1..maxRent) &&
+            (who == null || h.who == null || h.who == who)
+}
+
+object StationHomes {
+    /** Railway stations from north to south. "Dadar" is on both lines and is kept on the Western one. */
+    val stations: List<Place> = listOf(
+        "Virar|विरार", "Nalasopara|नालासोपारा|Nallasopara", "Vasai Road|वसई रोड|Vasai",
+        "Naigaon|नायगांव", "Bhayandar|भायंदर|Bhayander", "Mira Road|मीरा रोड",
+        "Dahisar|दहिसर", "Borivali|बोरीवली|Borivli", "Kandivali|कांदिवली|Kandivli",
+        "Malad|मालाड", "Goregaon|गोरेगांव", "Ram Mandir|राम मंदिर",
+        "Jogeshwari|जोगेश्वरी", "Andheri|अंधेरी", "Vile Parle|विले पार्ले|Parle",
+        "Santacruz|सांताक्रूज़|Santa Cruz", "Khar Road|खार रोड|Khar", "Bandra|बांद्रा",
+        "Mahim|माहिम", "Matunga Road|माटुंगा रोड", "Dadar|दादर", "Prabhadevi|प्रभादेवी",
+        "Lower Parel|लोअर परेल", "Mahalaxmi|महालक्ष्मी", "Mumbai Central|मुंबई सेंट्रल",
+        "Grant Road|ग्रांट रोड", "Charni Road|चर्नी रोड|Girgaon", "Marine Lines|मरीन लाइन्स",
+        "Churchgate|चर्चगेट",
+        "Mulund|मुलुंड", "Bhandup|भांडुप", "Kanjurmarg|कांजुरमार्ग", "Vikhroli|विक्रोली",
+        "Ghatkopar|घाटकोपर", "Vidyavihar|विद्याविहार", "Kurla|कुर्ला", "Sion|सायन",
+        "Byculla|भायखला"
+    ).mapIndexed { i, line ->
+        val p = line.split("|")
+        Place(name = p[0], hindi = p[1], order = i, isStation = true, alias = p.getOrElse(2) { "" })
+    }
+
+    private val metroCities = setOf("", "mumbai", "navi mumbai", "thane", "mira bhayandar", "mumbai suburban")
+
+    // Longest names first, so "Vile Parle" is found before "Parle".
+    private val stationNames: List<Pair<Regex, Place>> = stations
+        .flatMap { s -> listOf(s.name, s.alias).filter { it.isNotBlank() }.map { it to s } }
+        .sortedByDescending { it.first.length }
+        .map { (name, s) ->
+            Regex("(^|[^a-z])" + name.replace(" ", "\\s+") + "($|[^a-z])", RegexOption.IGNORE_CASE) to s
+        }
+
+    private val phone = Regex("(?:\\+?91[\\s-]*)?(?<!\\d)[6-9]\\d{4}[\\s-]?\\d{5}(?!\\d)")
+    private val spaces = Regex("[ \\t]{2,}")
+    private val refCode = Regex("\\s*Ref (PS-\\d+)\\.?", RegexOption.IGNORE_CASE)
+    private val sizeText = Regex("(?<![\\d.])(\\d(?:\\.5)?)\\s?(BHK|RK)\\b", RegexOption.IGNORE_CASE)
+    private val womenText = Regex("\\bfor (?:women|girls|females?)\\b", RegexOption.IGNORE_CASE)
+    private val menText = Regex("\\bfor (?:men|boys|males?)\\b", RegexOption.IGNORE_CASE)
+    private val perPersonText = Regex("\\bper person\\b", RegexOption.IGNORE_CASE)
+    private val totalText = Regex("total for the flat|shared by the flatmates", RegexOption.IGNORE_CASE)
+    private val wholeRoomText = Regex("for the whole room", RegexOption.IGNORE_CASE)
+    private val singleRoomText = Regex("\\bsingle room\\b", RegexOption.IGNORE_CASE)
+    private val pgTitle = Regex("^\\s*PG\\b", RegexOption.IGNORE_CASE)
+    private val sharedTitle = Regex("\\bsharing\\b|\\bshared (?:flat|room)\\b", RegexOption.IGNORE_CASE)
+    private val doubleText = Regex("\\bdouble sharing\\b", RegexOption.IGNORE_CASE)
+    private val tripleText = Regex("\\btriple sharing\\b", RegexOption.IGNORE_CASE)
+    private val noBrokerage = Regex("zero|no brokerage", RegexOption.IGNORE_CASE)
+    private val yesBrokerage = Regex("applies|month|day|%", RegexOption.IGNORE_CASE)
+    private val isoDate = Regex("\\d{4}-\\d{2}-\\d{2}")
+
+    fun hidePhones(s: String): String = s.replace(phone, "").replace(spaces, " ")
+
+    fun placeOf(locality: String, city: String): Place {
+        val loc = locality.trim()
+        val inMetro = city.trim().lowercase() in metroCities
+        if (inMetro) {
+            stationNames.firstOrNull { it.first.containsMatchIn(loc) }?.let { return it.second }
+        }
+        val name = loc.ifBlank { "Other" } + if (inMetro) "" else ", " + city.trim()
+        return Place(name = name, hindi = name, order = 1000, isStation = false)
+    }
+
+    /** Only used when the post itself gives the distance to this railway station. */
+    fun distanceOf(text: String, place: Place): StationDistance? {
+        if (!place.isStation) return null
+        val station = "(?:the\\s+)?(?:" + place.name.replace(" ", "\\s+") + "\\s+)?(?:railway\\s+)?station\\b(?!\\s+road)"
+        Regex("(\\d+(?:\\.\\d+)?)\\s*(km|m)\\s+from\\s+$station", RegexOption.IGNORE_CASE).find(text)?.let { m ->
+            val n = m.groupValues[1].toDoubleOrNull() ?: 0.0
+            val metres = if (m.groupValues[2].equals("km", ignoreCase = true)) n * 1000 else n
+            if (metres > 0 && metres <= 20000) return StationDistance(metres.toInt())
+        }
+        return Regex("(\\d{1,3})\\s*min(?:ute)?s?\\s+(?:walk\\s+)?(?:to|from)\\s+$station", RegexOption.IGNORE_CASE)
+            .find(text)?.let { m ->
+                val minutes = m.groupValues[1].toInt()
+                StationDistance(metres = minutes * 80, minutes = minutes)
+            }
+    }
+
+    fun from(p: PropertyEntity): StationHome? {
+        if (p.listingStatus != ListingStatus.ACTIVE || p.historicalStatus == HistoricalDataStatus.HISTORICAL) return null
+        if (p.purpose.equals("sale", ignoreCase = true)) return null // these screens are for renting
+        val kind = when (p.category) {
+            PropertyCategory.RESIDENTIAL_FLAT, PropertyCategory.INDEPENDENT_HOUSE, PropertyCategory.STUDIO_APARTMENT -> HomeKind.FLAT
+            PropertyCategory.SINGLE_ROOM -> HomeKind.ROOM
+            PropertyCategory.SHARED_ROOM, PropertyCategory.FLATMATE_SHARE -> HomeKind.SHARING
+            PropertyCategory.PG_COLIVING, PropertyCategory.HOSTEL, PropertyCategory.COLIVING -> HomeKind.PG
+            else -> return null // shops, offices and warehouses are not homes
+        }
+        return build(
+            id = p.id, listingCode = p.listingCode, isFlatmatePost = false, baseKind = kind, title = p.title, description = p.description,
+            sharing = p.roomSharingType, occupancy = p.occupancyType, bhk = p.bhkType,
+            rent = p.monthlyRentInr, deposit = p.securityDepositInr, furnishing = p.furnishingStatus,
+            area = p.carpetAreaSqFt, terms = p.brokerageTerms, moveIn = p.possessionDate,
+            photosCsv = p.photoRefsCsv, locality = p.locality, city = p.city
+        )
+    }
+
+    fun from(f: FlatmateListingEntity): StationHome? {
+        if (f.status != ListingStatus.ACTIVE || f.historicalStatus == HistoricalDataStatus.HISTORICAL) return null
+        if (f.listingIntent == FlatmateIntent.LOOKING_FOR_ROOM) return null // this person needs a room, it is not a home
+        return build(
+            id = f.id, listingCode = "", isFlatmatePost = true, baseKind = HomeKind.SHARING, title = f.title,
+            description = listOf(f.houseRules, f.preferredCompatibilityNotes).filter { it.isNotBlank() }.joinToString(" "),
+            sharing = f.roomType, occupancy = f.occupancyType, bhk = f.bhkConfiguration,
+            rent = f.rentPerPersonInr, deposit = f.depositPerPersonInr, furnishing = f.furnishingStatus,
+            area = 0, terms = f.brokerageNote, moveIn = f.moveInDate,
+            photosCsv = f.photoRefsCsv, locality = f.locality, city = f.city
+        )
+    }
+
+    private fun build(
+        id: String, listingCode: String, isFlatmatePost: Boolean, baseKind: HomeKind, title: String, description: String,
+        sharing: RoomSharingType, occupancy: OccupancyType, bhk: BhkType, rent: Long, deposit: Long,
+        furnishing: FurnishingStatus, area: Int, terms: String, moveIn: String, photosCsv: String,
+        locality: String, city: String
+    ): StationHome {
+        val about = hidePhones(description).trim()
+        val text = hidePhones(title).trim() + " . " + about
+        val isSingle = sharing == RoomSharingType.PRIVATE_ROOM || singleRoomText.containsMatchIn(text) || wholeRoomText.containsMatchIn(text)
+        // Some imports call every row a flat, so the title decides when it clearly says a bed, a room or a PG.
+        val named = when {
+            baseKind != HomeKind.FLAT -> baseKind
+            pgTitle.containsMatchIn(title) -> HomeKind.PG
+            singleRoomText.containsMatchIn(title) -> HomeKind.ROOM
+            sharedTitle.containsMatchIn(title) -> HomeKind.SHARING
+            else -> HomeKind.FLAT
+        }
+        val kind = if (named == HomeKind.SHARING && isSingle) HomeKind.ROOM else named
+
+        val women = occupancy == OccupancyType.WOMEN_ONLY || womenText.containsMatchIn(text)
+        val men = occupancy == OccupancyType.MEN_ONLY || menText.containsMatchIn(text)
+        val per = when {
+            isFlatmatePost || perPersonText.containsMatchIn(text) -> RentPer.PERSON
+            totalText.containsMatchIn(text) -> RentPer.TOTAL
+            wholeRoomText.containsMatchIn(text) -> RentPer.ROOM
+            kind == HomeKind.FLAT -> RentPer.FLAT
+            else -> null
+        }
+        val people = when {
+            kind == HomeKind.ROOM || kind == HomeKind.FLAT -> null
+            tripleText.containsMatchIn(text) -> 3
+            doubleText.containsMatchIn(text) || (sharing == RoomSharingType.TWIN_SHARING && kind != HomeKind.PG) -> 2
+            else -> null
+        }
+        val place = placeOf(locality, city)
+        val date = moveIn.trim()
+        return StationHome(
+            id = id,
+            isFlatmatePost = isFlatmatePost,
+            code = listingCode.trim().ifBlank { refCode.find(about)?.groupValues?.get(1).orEmpty() },
+            kind = kind,
+            about = about.replace(refCode, "").trim(),
+            size = sizeText.find(text)?.let { it.groupValues[1] + "\u00A0" + it.groupValues[2].uppercase() }
+                ?: if (bhk == BhkType.NOT_APPLICABLE) null else bhk.label.replace(" ", "\u00A0"),
+            who = if (women && !men) HomeFor.WOMEN else if (men && !women) HomeFor.MEN else null,
+            rent = maxOf(0L, rent),
+            deposit = maxOf(0L, deposit),
+            per = per,
+            people = people,
+            furnishing = if (furnishing == FurnishingStatus.NOT_STATED) null else furnishing,
+            areaSqFt = if (area > 0) area else null,
+            brokerage = if (noBrokerage.containsMatchIn(terms)) false else if (yesBrokerage.containsMatchIn(terms)) true else null,
+            // Only real uploaded photos. The app's built-in sample pictures are not photos of this home.
+            photos = photosCsv.split(",").map { it.trim() }.filter { it.startsWith("https://") },
+            place = place,
+            locality = locality.trim(),
+            freeFrom = if (isoDate.matches(date)) date else null,
+            distance = distanceOf(text, place)
+        )
+    }
+
+    fun all(properties: List<PropertyEntity>, flatmates: List<FlatmateListingEntity>): List<StationHome> =
+        (properties.distinctBy { it.id }.mapNotNull { from(it) } + flatmates.distinctBy { it.id }.mapNotNull { from(it) })
+
+    /** Nearest first. Homes without a stated distance come after, lowest rent first. */
+    fun sorted(homes: List<StationHome>): List<StationHome> = homes.sortedWith(
+        compareBy({ it.distance?.metres ?: Int.MAX_VALUE }, { if (it.rent > 0) it.rent else Long.MAX_VALUE })
+    )
+
+    fun groups(homes: List<StationHome>): List<PlaceGroup> = homes.groupBy { it.place.key }.values
+        .map { PlaceGroup(it.first().place, it) }
+        .sortedWith(compareBy({ it.place.order }, { -it.count }, { it.place.name }))
+
+    fun search(groups: List<PlaceGroup>, query: String): List<PlaceGroup> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return groups
+        return groups.filter { g ->
+            (listOf(g.place.name, g.place.hindi, g.place.alias) + g.homes.map { it.locality })
+                .any { it.lowercase().contains(q) }
+        }
+    }
+
+    /** Rent plus deposit, only when both are known and for the same person, room or flat. */
+    fun toMoveIn(h: StationHome): Long? =
+        if (h.rent > 0 && h.deposit > 0 && h.per != null && h.per != RentPer.TOTAL) h.rent + h.deposit else null
+
+    fun rupees(n: Long): String = "₹" + indian(n)
+
+    fun indian(n: Long): String {
+        val s = n.toString()
+        if (s.length <= 3) return s
+        return s.dropLast(3).reversed().chunked(2).joinToString(",").reversed() + "," + s.takeLast(3)
+    }
+}
+```
+
+### `app/src/main/java/com/example/ui/station/StationWords.kt`
+```kotlin
+package com.example.ui.station
+
+import com.example.data.model.FurnishingStatus
+
+/** Every word on the station screens, in English and Hindi. */
+internal class StationWords(private val hi: Boolean) {
+    private fun w(en: String, hindi: String) = if (hi) hindi else en
+
+    val isHindi get() = hi
+    val ask get() = w("Which station?", "कौन सा स्टेशन?")
+    val search get() = w("Station or area", "स्टेशन या इलाका")
+    val otherLanguage get() = w("हिन्दी", "English")
+    val find get() = w("Find", "खोजें")
+    val saved get() = w("Saved", "सेव किए")
+    val account get() = w("Account", "खाता")
+    val save get() = w("Save", "सेव करें")
+    val back get() = w("Back", "वापस")
+    val close get() = w("Close", "बंद करें")
+    val areas get() = w("Other areas", "दूसरे इलाके")
+    val near get() = w("Nearest first", "सबसे पास पहले")
+    val cheap get() = w("Lowest rent first", "कम किराया पहले")
+    val filter get() = w("Budget and type", "बजट और प्रकार")
+    val upTo get() = w("Rent up to", "किराया, अधिकतम")
+    val anyRent get() = w("Any rent", "कोई भी")
+    val whoFor get() = w("Who is it for?", "किसके लिए?")
+    val whatKind get() = w("What kind?", "क्या चाहिए?")
+    val startAgain get() = w("Start again", "फिर से शुरू करें")
+    val askRent get() = w("Ask for rent", "किराया पूछें")
+    val aMonth get() = w("a month", "हर महीने")
+    val area get() = w("Area", "इलाका")
+    val deposit get() = w("Deposit", "डिपॉज़िट")
+    val toMoveIn get() = w("To move in", "शुरू में कुल")
+    val sharing get() = w("Sharing", "शेयरिंग")
+    val furniture get() = w("Furniture", "फर्नीचर")
+    val carpetArea get() = w("Carpet area", "कार्पेट एरिया")
+    val freeFrom get() = w("Free from", "कब से खाली")
+    val brokerage get() = w("Brokerage", "ब्रोकरेज")
+    val notStated get() = w("Not stated", "नहीं बताया")
+    val noPhotos get() = w("No photos yet. Ask for them first.", "अभी फोटो नहीं हैं। पहले फोटो मांगें।")
+    val tip get() = w("Visit the home before you pay anyone.", "घर देखने से पहले किसी को पैसे न दें।")
+    val share get() = w("Share", "भेजें")
+    val whatsApp get() = w("Ask on WhatsApp", "WhatsApp पर पूछें")
+    val noWhatsApp get() = w("WhatsApp did not open. Please check that it is installed.", "WhatsApp नहीं खुला। देखें कि वह फोन में है।")
+    val soonTitle get() = w("Homes are coming soon", "घर जल्द आ रहे हैं")
+    val soonText get() = w("We check every home before it appears here. Please look again in a few days.", "हर घर यहां दिखाने से पहले जांचा जाता है। कुछ दिन बाद फिर देखें।")
+    val nothingTitle get() = w("Nothing found", "कुछ नहीं मिला")
+    val nothingText get() = w("Try another station or area, or choose All.", "दूसरा स्टेशन या इलाका लिखें, या सभी चुनें।")
+    val showAll get() = w("Show everything", "सब दिखाएं")
+    val noMatchTitle get() = w("No homes match", "कोई घर नहीं मिला")
+    val noMatchText get() = w("Try a higher rent or another type.", "ज़्यादा किराया या दूसरा प्रकार चुनें।")
+    val errorTitle get() = w("Homes could not load", "घर नहीं दिख पाए")
+    val errorText get() = w("Check your internet and try again.", "इंटरनेट देखें और फिर कोशिश करें।")
+    val retry get() = w("Try again", "फिर कोशिश करें")
+    val goneTitle get() = w("This home is not available", "यह घर उपलब्ध नहीं है")
+    val goneText get() = w("It may already be taken.", "शायद यह किसी ने ले लिया है।")
+    val noSavedTitle get() = w("Nothing saved yet", "अभी कुछ सेव नहीं है")
+    val noSavedText get() = w("Open a home and tap Save to keep it here.", "घर खोलें और सेव करें दबाएं।")
+    val seeAll get() = w("Find homes", "घर खोजें")
+    val loading get() = w("Loading homes", "घर आ रहे हैं")
+
+    fun homes(n: Int) = if (hi) "$n घर" else if (n == 1) "1 home" else "$n homes"
+    fun from(rent: Long) = if (hi) "${StationHomes.rupees(rent)} से" else "from ${StationHomes.rupees(rent)}"
+    fun show(n: Int) = when {
+        n == 0 -> noMatchTitle
+        hi -> "$n घर देखें"
+        else -> "Show " + homes(n)
+    }
+    fun people(n: Int) = w("$n people", "$n लोग")
+    fun sqFt(n: Int) = StationHomes.indian(n.toLong()) + w(" sq ft", " वर्ग फुट")
+    fun yesNo(yes: Boolean) = if (yes) w("Yes", "है") else w("None", "नहीं")
+    fun name(p: Place) = if (hi) p.hindi else p.name
+    fun otherName(p: Place) = if (hi) p.name else p.hindi
+
+    fun kindTab(k: HomeKind?) = when (k) {
+        null -> w("All", "सभी")
+        HomeKind.FLAT -> w("Flats", "फ्लैट")
+        HomeKind.ROOM -> w("Rooms", "कमरे")
+        HomeKind.SHARING -> w("Sharing", "शेयरिंग")
+        HomeKind.PG -> w("PG", "पीजी")
+    }
+
+    fun who(k: HomeFor?) = when (k) {
+        null -> w("Anyone", "कोई भी")
+        HomeFor.WOMEN -> w("Women", "महिलाएं")
+        HomeFor.MEN -> w("Men", "पुरुष")
+    }
+
+    fun per(p: RentPer?): String? = when (p) {
+        RentPer.PERSON -> w("per person", "प्रति व्यक्ति")
+        RentPer.ROOM -> w("whole room", "पूरा कमरा")
+        RentPer.FLAT -> w("whole flat", "पूरा फ्लैट")
+        RentPer.TOTAL -> w("total for the flat", "पूरे फ्लैट का कुल")
+        null -> null
+    }
+
+    fun furnishing(f: FurnishingStatus): String = when (f) {
+        FurnishingStatus.FULLY_FURNISHED -> w("Furnished", "फर्निश्ड")
+        FurnishingStatus.SEMI_FURNISHED -> w("Semi-furnished", "सेमी-फर्निश्ड")
+        FurnishingStatus.UNFURNISHED, FurnishingStatus.BARE_SHELL -> w("Unfurnished", "बिना फर्नीचर")
+        FurnishingStatus.NOT_STATED -> notStated
+    }
+
+    /** One plain sentence, such as "Shared room for women in a 2 BHK". */
+    fun what(h: StationHome): String {
+        val kind = when (h.kind) {
+            HomeKind.FLAT -> h.size ?: w("Flat", "फ्लैट")
+            HomeKind.ROOM -> w("Single room", "सिंगल रूम")
+            HomeKind.SHARING -> w("Shared room", "शेयर रूम")
+            HomeKind.PG -> w("PG", "पीजी")
+        }
+        val forWho = when (h.who) {
+            HomeFor.WOMEN -> w("for women", "महिलाओं के लिए")
+            HomeFor.MEN -> w("for men", "पुरुषों के लिए")
+            null -> null
+        }
+        val size = if (h.kind == HomeKind.FLAT) null else h.size
+        return if (hi) listOfNotNull(forWho, kind, size?.let { "($it)" }).joinToString(" ")
+        else listOfNotNull(kind, forWho, size?.let { "in a $it" }).joinToString(" ")
+    }
+
+    fun distance(d: StationDistance): String = when {
+        d.minutes != null -> w("${d.minutes} min walk", "${d.minutes} मिनट पैदल")
+        d.metres >= 1000 -> {
+            val tenths = (d.metres + 50) / 100
+            if (tenths % 10 == 0) "${tenths / 10} km" else "${tenths / 10}.${tenths % 10} km"
+        }
+        else -> "${d.metres} m"
+    }
+
+    fun date(iso: String): String {
+        val (y, m, d) = iso.split("-")
+        val en = listOf("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+        val hindi = listOf("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")
+        val month = (if (hi) hindi else en).getOrNull(m.toInt() - 1) ?: return iso
+        return "${d.toInt()} $month $y"
+    }
+
+    fun line(h: StationHome): String =
+        what(h) + ", " + h.locality.ifBlank { name(h.place) } + (if (h.rent > 0) ", " + StationHomes.rupees(h.rent) else "")
+
+    fun enquiry(h: StationHome): String =
+        w("Hello, is this home still free?", "नमस्ते, क्या यह घर अभी खाली है?") + "\n" +
+            (if (h.code.isBlank()) "" else h.code + ": ") + line(h).replace('\u00A0', ' ')
+}
+```
+
+### `app/src/main/java/com/example/ui/station/StationParts.kt`
+```kotlin
+package com.example.ui.station
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
+import com.example.R
+
+/*
+ * The small set of pieces every station screen is built from.
+ * Rules: no cards, no shadows, no rounded boxes. Yellow only means "this station", "selected" or "main button".
+ */
+
+val Anek = FontFamily(
+    Font(R.font.anek_regular, FontWeight.Normal),
+    Font(R.font.anek_medium, FontWeight.Medium),
+    Font(R.font.anek_semibold, FontWeight.SemiBold),
+    Font(R.font.anek_bold, FontWeight.Bold)
+)
+
+val SignYellow = Color(0xFFFFC800)
+val SignInk = Color(0xFF17181A)
+
+@Immutable
+internal class StationPaint(val bg: Color, val ink: Color, val grey: Color, val line: Color, val quiet: Color)
+
+private val LightPaint = StationPaint(Color(0xFFFFFFFF), SignInk, Color(0xFF5E6167), Color(0xFFDCDEE1), Color(0xFFF0F1F2))
+private val DarkPaint = StationPaint(Color(0xFF1B1C1F), Color(0xFFF4F4F2), Color(0xFFB4B6BA), Color(0xFF3A3C41), Color(0xFF292B2F))
+
+@Composable
+internal fun stationPaint(): StationPaint = if (isSystemInDarkTheme()) DarkPaint else LightPaint
+
+internal fun anek(size: Float, weight: FontWeight, color: Color, lineHeight: Float = 1.2f, tight: Boolean = false) = TextStyle(
+    fontFamily = Anek,
+    fontSize = size.sp,
+    fontWeight = weight,
+    color = color,
+    lineHeight = lineHeight.em,
+    letterSpacing = if (tight) (-0.02).em else 0.em,
+    platformStyle = PlatformTextStyle(includeFontPadding = false)
+)
+
+@Composable
+internal fun Words(
+    text: String,
+    size: Float,
+    modifier: Modifier = Modifier,
+    weight: FontWeight = FontWeight.Normal,
+    color: Color = stationPaint().ink,
+    lineHeight: Float = 1.25f,
+    tight: Boolean = false,
+    align: TextAlign = TextAlign.Start,
+    underline: Boolean = false
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        style = anek(size, weight, color, lineHeight, tight).copy(
+            textAlign = align,
+            textDecoration = if (underline) TextDecoration.Underline else TextDecoration.None
+        )
+    )
+}
+
+/** Rent as large as the screen allows, on one line. It never overflows, even with large system text. */
+@Composable
+internal fun HugeText(text: String, max: Dp, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val fit = maxWidth / (text.length.coerceAtLeast(4) * 0.58f)
+        val chosen = if (fit < max) fit else max
+        val size = with(LocalDensity.current) { chosen.toSp() }
+        Text(
+            text = text,
+            maxLines = 1,
+            softWrap = false,
+            style = anek(10f, FontWeight.Bold, stationPaint().ink, 1.05f).copy(fontSize = size, letterSpacing = (-0.03).em)
+        )
+    }
+}
+
+@Composable
+internal fun ThinLine(modifier: Modifier = Modifier) {
+    Spacer(modifier.fillMaxWidth().height(1.dp).background(stationPaint().line))
+}
+
+internal enum class Sign { BACK, CLOSE, SEARCH, SAVE, FIND, TUNE, PERSON, HOME }
+
+/** Simple line icons drawn on a 24 by 24 grid. */
+@Composable
+internal fun SignIcon(sign: Sign, color: Color, modifier: Modifier = Modifier, size: Dp = 24.dp, filled: Boolean = false, thick: Float = 2.4f) {
+    Canvas(modifier.size(size)) {
+        val u = this.size.width / 24f
+        val stroke = Stroke(width = thick * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun lines(close: Boolean, vararg p: Float) = Path().apply {
+            moveTo(p[0] * u, p[1] * u)
+            for (i in 2 until p.size step 2) lineTo(p[i] * u, p[i + 1] * u)
+            if (close) close()
+        }
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) =
+            drawLine(color, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), strokeWidth = thick * u, cap = StrokeCap.Round)
+        fun ring(x: Float, y: Float, r: Float) {
+            if (filled) drawCircle(SignYellow, r * u, Offset(x * u, y * u))
+            drawCircle(color, r * u, Offset(x * u, y * u), style = stroke)
+        }
+        when (sign) {
+            Sign.BACK -> drawPath(lines(false, 15f, 4f, 7f, 12f, 15f, 20f), color, style = stroke)
+            Sign.CLOSE -> { line(5f, 5f, 19f, 19f); line(19f, 5f, 5f, 19f) }
+            Sign.SEARCH -> { ring(10.5f, 10.5f, 6.5f); line(15.5f, 15.5f, 21f, 21f) }
+            Sign.SAVE -> {
+                val mark = lines(true, 6f, 3f, 18f, 3f, 18f, 21f, 12f, 16.5f, 6f, 21f)
+                if (filled) drawPath(mark, SignYellow)
+                drawPath(mark, color, style = stroke)
+            }
+            Sign.FIND -> { line(12f, 2f, 12f, 4f); ring(12f, 8f, 3f); line(12f, 11.5f, 12f, 13.5f); ring(12f, 17f, 3f); line(12f, 20.5f, 12f, 22f) }
+            Sign.TUNE -> { line(3f, 7f, 11f, 7f); line(19f, 7f, 21f, 7f); ring(15f, 7f, 3f); line(3f, 17f, 5f, 17f); line(13f, 17f, 21f, 17f); ring(9f, 17f, 3f) }
+            Sign.PERSON -> {
+                ring(12f, 8f, 4f)
+                drawArc(color, 180f, 180f, false, Offset(4.5f * u, 15f * u), Size(15f * u, 12f * u), style = stroke)
+                line(4.5f, 21f, 19.5f, 21f)
+            }
+            Sign.HOME -> drawPath(lines(true, 3f, 11f, 12f, 3f, 21f, 11f, 21f, 21f, 3f, 21f), color, style = stroke)
+        }
+    }
+}
+
+/** A 48 dp touch area with an icon, and words beside it when they are given. */
+@Composable
+internal fun Tap(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    sign: Sign? = null,
+    showLabel: Boolean = sign == null,
+    color: Color = stationPaint().ink,
+    filled: Boolean = false,
+    underline: Boolean = false
+) {
+    Row(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { if (!showLabel) contentDescription = label }
+            .padding(horizontal = if (showLabel) 12.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    ) {
+        if (sign != null) SignIcon(sign, color, filled = filled)
+        if (showLabel) Words(label, 17f, weight = FontWeight.SemiBold, color = color, underline = underline)
+    }
+}
+
+/** All, Flats, Rooms, Sharing, PG. They move to a second line when the text is large. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun KindTabs(words: StationWords, selected: HomeKind?, onSelect: (HomeKind?) -> Unit, modifier: Modifier = Modifier, size: Float = 17f) {
+    val paint = stationPaint()
+    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        (listOf<HomeKind?>(null) + HomeKind.entries).forEach { kind ->
+            val on = kind == selected
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 50.dp)
+                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(kind) })
+                    .testTag("station_kind_" + (kind?.name ?: "ALL").lowercase())
+                    .drawBehind {
+                        if (on) drawRect(SignYellow, Offset(0f, this.size.height - 4.dp.toPx()), Size(this.size.width, 4.dp.toPx()))
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Words(words.kindTab(kind), size, weight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) paint.ink else paint.grey)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Note(title: String, text: String, margin: Dp, modifier: Modifier = Modifier, button: String? = null, onClick: () -> Unit = {}) {
+    val paint = stationPaint()
+    Column(modifier.fillMaxWidth().background(paint.bg).padding(horizontal = margin, vertical = 32.dp)) {
+        Words(title, 26f, Modifier.semantics { heading() }, FontWeight.Bold, lineHeight = 1.15f)
+        Spacer(Modifier.height(8.dp))
+        Words(text, 18f, Modifier.widthIn(max = 340.dp), color = paint.grey, lineHeight = 1.35f)
+        if (button != null) {
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onClick), contentAlignment = Alignment.CenterStart) {
+                Words(button, 18f, weight = FontWeight.SemiBold, underline = true)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LoadingLines(label: String, margin: Dp) {
+    val paint = stationPaint()
+    Column(
+        Modifier.fillMaxWidth().background(paint.bg).padding(horizontal = margin, vertical = 32.dp).semantics { contentDescription = label },
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        listOf(0.7f, 0.45f, 0.6f).forEach { Spacer(Modifier.fillMaxWidth(it).height(22.dp).background(paint.quiet)) }
+    }
+}
+
+enum class StationTab { FIND, SAVED, ACCOUNT }
+
+/** The bottom bar: Find, Saved, Account. */
+@Composable
+fun StationBar(selected: StationTab, isHindi: Boolean, onSelect: (StationTab) -> Unit, modifier: Modifier = Modifier) {
+    val paint = stationPaint()
+    val words = StationWords(isHindi)
+    Column(modifier.fillMaxWidth().background(paint.bg)) {
+        ThinLine()
+        Row(Modifier.fillMaxWidth().navigationBarsPadding()) {
+            StationTab.entries.forEach { tab ->
+                val on = tab == selected
+                val color = if (on) paint.ink else paint.grey
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 64.dp)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onSelect(tab) })
+                        .testTag(
+                            when (tab) {
+                                StationTab.FIND -> "nav_tab_home"
+                                StationTab.SAVED -> "nav_tab_saved"
+                                StationTab.ACCOUNT -> "nav_tab_account"
+                            }
+                        )
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)
+                ) {
+                    SignIcon(
+                        when (tab) {
+                            StationTab.FIND -> Sign.FIND
+                            StationTab.SAVED -> Sign.SAVE
+                            StationTab.ACCOUNT -> Sign.PERSON
+                        },
+                        color, filled = on, thick = 2f
+                    )
+                    Words(
+                        when (tab) {
+                            StationTab.FIND -> words.find
+                            StationTab.SAVED -> words.saved
+                            StationTab.ACCOUNT -> words.account
+                        },
+                        14f, weight = if (on) FontWeight.Bold else FontWeight.Medium, color = color, align = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+```
+
+### `app/src/main/java/com/example/ui/station/StationScreens.kt`
+```kotlin
+package com.example.ui.station
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import coil.compose.AsyncImage
+
+/**
+ * The renter's side of PropSetu: pick a station, see homes nearest first, open one, ask on WhatsApp.
+ * It draws edge to edge and has its own bottom bar, so it must be the only thing on the screen.
+ */
+@Composable
+fun StationApp(
+    homes: List<StationHome>,
+    savedIds: Set<String>,
+    tab: StationTab,
+    isHindi: Boolean,
+    isLoading: Boolean,
+    hasError: Boolean,
+    onTab: (StationTab) -> Unit,
+    onLanguage: () -> Unit,
+    onRetry: () -> Unit,
+    onToggleSave: (StationHome) -> Unit,
+    onAsk: (StationHome) -> Unit,
+    onShare: (StationHome) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val words = remember(isHindi) { StationWords(isHindi) }
+    val paint = stationPaint()
+
+    var placeKey by rememberSaveable { mutableStateOf("") }
+    var homeId by rememberSaveable { mutableStateOf("") }
+    var filterOpen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var kindName by rememberSaveable { mutableStateOf("") }
+    var maxRent by rememberSaveable { mutableStateOf(0L) }
+    var whoName by rememberSaveable { mutableStateOf("") }
+    val filter = HomeFilter(
+        kind = HomeKind.entries.firstOrNull { it.name == kindName },
+        maxRent = maxRent,
+        who = HomeFor.entries.firstOrNull { it.name == whoName }
+    )
+    fun setFilter(f: HomeFilter) {
+        kindName = f.kind?.name.orEmpty()
+        maxRent = f.maxRent
+        whoName = f.who?.name.orEmpty()
+    }
+
+    val findScroll = rememberScrollState()
+    val state = when {
+        homes.isNotEmpty() -> ListState.READY
+        isLoading -> ListState.LOADING
+        hasError -> ListState.ERROR
+        else -> ListState.EMPTY
+    }
+
+    BackHandler(enabled = homeId.isNotEmpty() || placeKey.isNotEmpty() || filterOpen) {
+        when {
+            filterOpen -> filterOpen = false
+            homeId.isNotEmpty() -> homeId = ""
+            else -> placeKey = ""
+        }
+    }
+
+    BoxWithConstraints(modifier.fillMaxSize().background(paint.bg), contentAlignment = Alignment.TopCenter) {
+        val margin = if (maxWidth < 360.dp) 16.dp else 20.dp
+        Box(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
+            // Kept outside the branches below, so coming back from a home keeps your place in the list.
+            val stationList = key(placeKey) { rememberLazyListState() }
+            val savedList = rememberLazyListState()
+            val openHome = homes.firstOrNull { it.id == homeId }
+            when {
+                homeId.isNotEmpty() -> OneHome(
+                    words, margin, openHome, state,
+                    isSaved = homeId in savedIds,
+                    onBack = { homeId = "" },
+                    onToggleSave = onToggleSave, onAsk = onAsk, onShare = onShare
+                )
+                tab == StationTab.SAVED -> SavedHomes(
+                    words, margin, homes.filter { it.id in savedIds }, state, savedList, onTab, onRetry
+                ) { homeId = it }
+                placeKey.isNotEmpty() -> {
+                    val here = remember(homes, placeKey) { homes.filter { it.place.key == placeKey } }
+                    val place = here.firstOrNull()?.place ?: StationHomes.stations.firstOrNull { it.key == placeKey }
+                    if (filterOpen) {
+                        FilterScreen(
+                            words, margin, here, filter,
+                            onClose = { filterOpen = false },
+                            onDone = { setFilter(it); filterOpen = false }
+                        )
+                    } else {
+                        OneStation(
+                            words, margin, place, here, filter, state, stationList,
+                            onBack = { placeKey = "" },
+                            onFilter = { filterOpen = true },
+                            onClear = { setFilter(HomeFilter()) },
+                            onRetry = onRetry
+                        ) { homeId = it }
+                    }
+                }
+                else -> FindStation(
+                    words, margin, homes, state, query, filter.kind, findScroll,
+                    onQuery = { query = it },
+                    onKind = { setFilter(filter.copy(kind = it)) },
+                    onLanguage = onLanguage, onRetry = onRetry, onTab = onTab
+                ) { placeKey = it }
+            }
+        }
+    }
+}
+
+internal enum class ListState { READY, LOADING, ERROR, EMPTY }
+
+/** Loading, no internet and nothing yet. Returns false when there are homes to show. */
+@Composable
+private fun Waiting(words: StationWords, state: ListState, margin: Dp, onRetry: () -> Unit): Boolean {
+    when (state) {
+        ListState.READY -> return false
+        ListState.LOADING -> LoadingLines(words.loading, margin)
+        ListState.ERROR -> Note(words.errorTitle, words.errorText, margin, button = words.retry, onClick = onRetry)
+        ListState.EMPTY -> Note(words.soonTitle, words.soonText, margin)
+    }
+    return true
+}
+
+// ---------------------------------------------------------------- Which station?
+
+@Composable
+private fun FindStation(
+    words: StationWords, margin: Dp, homes: List<StationHome>, state: ListState, query: String, kind: HomeKind?,
+    scroll: ScrollState, onQuery: (String) -> Unit, onKind: (HomeKind?) -> Unit, onLanguage: () -> Unit,
+    onRetry: () -> Unit, onTab: (StationTab) -> Unit, onPlace: (String) -> Unit
+) {
+    val paint = stationPaint()
+    val focus = LocalFocusManager.current
+    val groups = remember(homes, kind, query) {
+        StationHomes.search(StationHomes.groups(homes.filter { HomeFilter(kind = kind).matches(it) }), query)
+    }
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxWidth().statusBarsPadding().imePadding().verticalScroll(scroll)) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = margin, end = margin - 12.dp, top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Words("PropSetu", 21f, Modifier.weight(1f), FontWeight.Bold)
+                Tap(words.otherLanguage, onLanguage, Modifier.testTag("station_language"))
+            }
+            Words(
+                words.ask, 42f,
+                Modifier.padding(horizontal = margin).semantics { heading() }.testTag("station_ask"),
+                FontWeight.Bold, lineHeight = 1.1f, tight = true
+            )
+            BasicTextField(
+                value = query,
+                onValueChange = onQuery,
+                singleLine = true,
+                textStyle = anek(19f, FontWeight.Medium, paint.ink),
+                cursorBrush = SolidColor(paint.ink),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = 12.dp)
+                    .semantics { contentDescription = words.search }.testTag("station_search"),
+                decorationBox = { field ->
+                    Column {
+                        Row(
+                            Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SignIcon(Sign.SEARCH, paint.ink)
+                            Box(Modifier.weight(1f)) {
+                                if (query.isEmpty()) Words(words.search, 19f, color = paint.grey)
+                                field()
+                            }
+                        }
+                        Spacer(Modifier.fillMaxWidth().height(3.dp).background(paint.ink))
+                    }
+                }
+            )
+            KindTabs(words, kind, onKind, Modifier.padding(horizontal = margin).padding(top = 8.dp))
+            ThinLine(Modifier.padding(top = 8.dp))
+            when {
+                Waiting(words, state, margin, onRetry) -> Unit
+                groups.isEmpty() -> Note(words.nothingTitle, words.nothingText, margin, button = words.showAll) { onQuery(""); onKind(null) }
+                else -> StationLine(words, margin, groups, onPlace)
+            }
+        }
+        StationBar(StationTab.FIND, words.isHindi, onTab)
+    }
+}
+
+@Composable
+private fun StationLine(words: StationWords, margin: Dp, groups: List<PlaceGroup>, onPlace: (String) -> Unit) {
+    val paint = stationPaint()
+    val stops = groups.filter { it.place.isStation }
+    val areas = groups.filter { !it.place.isStation }
+    val busiest = if (stops.size > 1) stops.maxByOrNull { it.count } else null
+    // The line draws itself once. Phones with animations turned off show it at once.
+    var drawn by rememberSaveable { mutableStateOf(false) }
+    val grow = remember { Animatable(if (drawn) 1f else 0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, tween(300)); drawn = true }
+
+    if (stops.isNotEmpty()) {
+        Column(
+            Modifier.fillMaxWidth().drawBehind {
+                drawRect(paint.ink, Offset((margin + 18.dp).toPx(), 0f), Size(6.dp.toPx(), size.height * grow.value))
+            }.padding(vertical = 4.dp)
+        ) {
+            stops.forEach { g -> Stop(words, margin, g, isBusiest = g === busiest) { onPlace(g.place.key) } }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+    if (areas.isNotEmpty()) {
+        ThinLine()
+        Words(
+            words.areas, 17f,
+            Modifier.padding(horizontal = margin).padding(top = 20.dp, bottom = 4.dp).semantics { heading() },
+            FontWeight.SemiBold, paint.grey
+        )
+        areas.forEach { g ->
+            Column(Modifier.padding(horizontal = margin).clickable(role = Role.Button) { onPlace(g.place.key) }) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Words(g.place.name, 21f, Modifier.weight(1f).padding(end = 16.dp), FontWeight.SemiBold, lineHeight = 1.1f)
+                    Words(words.homes(g.count), 15f, weight = FontWeight.Medium, color = paint.grey)
+                }
+                ThinLine()
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Stop(words: StationWords, margin: Dp, group: PlaceGroup, isBusiest: Boolean, onClick: () -> Unit) {
+    val paint = stationPaint()
+    val dot = if (isBusiest) 38.dp else if (group.count > 9) 26.dp else 20.dp
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag("station_" + group.place.key.replace(' ', '_'))
+            .heightIn(min = if (isBusiest) 100.dp else 60.dp)
+            .padding(horizontal = margin, vertical = if (isBusiest) 6.dp else 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.width(42.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(dot).background(if (isBusiest) SignYellow else paint.bg, CircleShape).border(5.dp, paint.ink, CircleShape))
+        }
+        Spacer(Modifier.width(20.dp))
+        FlowRow(
+            modifier = Modifier
+                .weight(1f)
+                .background(if (isBusiest) SignYellow else Color.Transparent)
+                .padding(horizontal = if (isBusiest) 14.dp else 0.dp, vertical = if (isBusiest) 12.dp else 0.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val color = if (isBusiest) SignInk else paint.ink
+            Column(Modifier.padding(end = 12.dp).align(Alignment.CenterVertically)) {
+                if (isBusiest) Words(words.otherName(group.place), 17f, weight = FontWeight.SemiBold, color = color)
+                Words(
+                    words.name(group.place), if (isBusiest) 34f else 23f,
+                    weight = if (isBusiest) FontWeight.Bold else FontWeight.SemiBold, color = color, lineHeight = 1.1f
+                )
+            }
+            Column(Modifier.align(Alignment.CenterVertically), horizontalAlignment = Alignment.End) {
+                Words(words.homes(group.count), 15f, weight = FontWeight.SemiBold, color = color)
+                group.lowestRent?.let { Words(words.from(it), 15f, color = if (isBusiest) color else paint.grey) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- One station
+
+/** The yellow sign goes behind the clock and battery, so those icons must be dark while it is showing. */
+@Composable
+private fun DarkStatusIcons() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val bars = (view.context as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view) }
+        val before = bars?.isAppearanceLightStatusBars ?: true
+        bars?.isAppearanceLightStatusBars = true
+        onDispose { bars?.isAppearanceLightStatusBars = before }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OneStation(
+    words: StationWords, margin: Dp, place: Place?, here: List<StationHome>, filter: HomeFilter, state: ListState,
+    listState: LazyListState, onBack: () -> Unit, onFilter: () -> Unit, onClear: () -> Unit, onRetry: () -> Unit,
+    onHome: (String) -> Unit
+) {
+    val paint = stationPaint()
+    DarkStatusIcons()
+    val list = remember(here, filter) { StationHomes.sorted(here.filter { filter.matches(it) }) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(SignYellow).statusBarsPadding().padding(start = 4.dp, end = margin, top = 8.dp, bottom = 14.dp)
+        ) {
+            Tap(words.back, onBack, sign = Sign.BACK, color = SignInk)
+            FlowRow(Modifier.weight(1f).padding(top = 10.dp, start = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.padding(end = 12.dp)) {
+                    if (place != null && place.isStation) Words(words.otherName(place), 20f, weight = FontWeight.SemiBold, color = SignInk)
+                    Words(
+                        place?.let { words.name(it) } ?: "PropSetu", if ((place?.name?.length ?: 0) > 11) 34f else 46f,
+                        Modifier.semantics { heading() }, FontWeight.Bold, SignInk, lineHeight = 1.05f, tight = true
+                    )
+                }
+                if (state == ListState.READY) {
+                    Words(words.homes(list.size), 17f, Modifier.align(Alignment.Bottom).padding(bottom = 6.dp), FontWeight.SemiBold, SignInk)
+                }
+            }
+        }
+        if (Waiting(words, state, margin, onRetry)) return@Column
+        FlowRow(
+            Modifier.fillMaxWidth().padding(start = margin, end = margin - 12.dp).padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Words(
+                if (list.any { it.distance != null }) words.near else words.cheap, 17f,
+                Modifier.align(Alignment.CenterVertically).padding(vertical = 8.dp), FontWeight.Medium
+            )
+            Tap(words.filter, onFilter, Modifier.testTag("station_filter"), sign = Sign.TUNE, showLabel = true)
+        }
+        ThinLine()
+        when {
+            here.isEmpty() -> Note(words.soonTitle, words.soonText, margin, button = words.seeAll, onClick = onBack)
+            list.isEmpty() -> Note(words.noMatchTitle, words.noMatchText, margin, button = words.showAll, onClick = onClear)
+            else -> LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+                items(list, key = { it.id }) { HomeRow(words, margin, it, onLine = true) { onHome(it.id) } }
+                item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HomeRow(words: StationWords, margin: Dp, home: StationHome, onLine: Boolean, onClick: () -> Unit) {
+    val paint = stationPaint()
+    val more = listOfNotNull(
+        home.furnishing?.let { words.furnishing(it) },
+        home.people?.let { words.people(it) },
+        home.locality.takeIf { it.isNotBlank() && it != home.place.name }
+    ).joinToString(", ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .testTag("home_row_" + home.id)
+            .drawBehind {
+                if (onLine) {
+                    val x = (margin + 7.dp).toPx()
+                    drawRect(paint.ink, Offset(x - 2.dp.toPx(), 0f), Size(4.dp.toPx(), size.height))
+                    drawCircle(paint.ink, 7.dp.toPx(), Offset(x, 33.dp.toPx()))
+                    drawCircle(paint.bg, 3.5.dp.toPx(), Offset(x, 33.dp.toPx()))
+                }
+            }
+            .padding(start = if (onLine) margin + 32.dp else margin, end = margin)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(Modifier.padding(top = 16.dp, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        FlowRow(Modifier.padding(end = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Words(
+                                if (home.rent > 0) StationHomes.rupees(home.rent) else words.askRent, 30f,
+                                Modifier.alignByBaseline(), FontWeight.Bold, lineHeight = 1.1f
+                            )
+                            if (home.rent > 0) Words(words.per(home.per) ?: words.aMonth, 16f, Modifier.alignByBaseline(), FontWeight.Medium, paint.grey)
+                        }
+                        home.distance?.let { Words(words.distance(it), 17f, Modifier.align(Alignment.CenterVertically), FontWeight.SemiBold) }
+                    }
+                    Words(words.what(home), 18f, Modifier.padding(top = 3.dp), FontWeight.SemiBold)
+                    if (more.isNotEmpty()) Words(more, 16f, Modifier.padding(top = 1.dp), color = paint.grey)
+                }
+                home.photos.firstOrNull()?.let {
+                    AsyncImage(
+                        model = it, contentDescription = null, contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(84.dp).background(paint.quiet)
+                    )
+                }
+            }
+            ThinLine()
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Budget and type
+
+private val rentSteps = listOf(12000L, 15000L, 20000L, 30000L, 50000L, 0L)
+
+@Composable
+private fun FilterScreen(
+    words: StationWords, margin: Dp, here: List<StationHome>, start: HomeFilter,
+    onClose: () -> Unit, onDone: (HomeFilter) -> Unit
+) {
+    val paint = stationPaint()
+    var kindName by rememberSaveable { mutableStateOf(start.kind?.name.orEmpty()) }
+    var maxRent by rememberSaveable { mutableStateOf(start.maxRent) }
+    var whoName by rememberSaveable { mutableStateOf(start.who?.name.orEmpty()) }
+    val draft = HomeFilter(
+        HomeKind.entries.firstOrNull { it.name == kindName }, maxRent, HomeFor.entries.firstOrNull { it.name == whoName }
+    )
+    val count = here.count { draft.matches(it) }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = margin - 12.dp, top = 8.dp)) {
+            Tap(words.close, onClose, sign = Sign.CLOSE)
+            Spacer(Modifier.weight(1f))
+            Tap(words.startAgain, { kindName = ""; maxRent = 0L; whoName = "" }, underline = true)
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = margin)) {
+            Words(words.upTo, 24f, Modifier.padding(top = 20.dp).semantics { heading() }, FontWeight.SemiBold, lineHeight = 1.15f)
+            HugeText(if (maxRent > 0) StationHomes.rupees(maxRent) else words.anyRent, 70.dp)
+            Row(
+                Modifier.fillMaxWidth().padding(top = 14.dp).drawBehind {
+                    drawRect(paint.ink, Offset(0f, 21.dp.toPx()), Size(size.width, 6.dp.toPx()))
+                }
+            ) {
+                rentSteps.forEach { step ->
+                    val on = step == maxRent
+                    val label = if (step > 0) StationHomes.rupees(step) else words.anyRent
+                    Column(
+                        Modifier.weight(1f)
+                            .selectable(selected = on, role = Role.RadioButton, onClick = { maxRent = step })
+                            .semantics { contentDescription = label },
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.size(if (on) 38.dp else 20.dp)
+                                    .background(if (on) SignYellow else paint.bg, CircleShape).border(5.dp, paint.ink, CircleShape)
+                            )
+                        }
+                        Words(
+                            if (step > 0) "${step / 1000}k" else words.kindTab(null), 16f,
+                            weight = if (on) FontWeight.Bold else FontWeight.Medium, align = TextAlign.Center
+                        )
+                    }
+                }
+            }
+            Words(words.whoFor, 24f, Modifier.padding(top = 32.dp, bottom = 10.dp).semantics { heading() }, FontWeight.SemiBold, lineHeight = 1.15f)
+            ThinLine()
+            (listOf<HomeFor?>(null) + HomeFor.entries).forEach { who ->
+                val on = who?.name.orEmpty() == whoName
+                Row(
+                    Modifier.fillMaxWidth().heightIn(min = 58.dp)
+                        .selectable(selected = on, role = Role.RadioButton, onClick = { whoName = who?.name.orEmpty() }),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Words(words.who(who), 22f, Modifier.weight(1f), if (on) FontWeight.Bold else FontWeight.Medium)
+                    Box(Modifier.size(30.dp).border(3.dp, paint.ink, CircleShape), contentAlignment = Alignment.Center) {
+                        if (on) Box(Modifier.size(18.dp).background(SignYellow, CircleShape).border(1.5.dp, paint.ink, CircleShape))
+                    }
+                }
+                ThinLine()
+            }
+            Words(words.whatKind, 24f, Modifier.padding(top = 32.dp).semantics { heading() }, FontWeight.SemiBold, lineHeight = 1.15f)
+            KindTabs(words, draft.kind, { kindName = it?.name.orEmpty() }, Modifier.padding(top = 6.dp), 19f)
+            Spacer(Modifier.height(24.dp))
+        }
+        Box(Modifier.navigationBarsPadding().padding(horizontal = margin).padding(top = 12.dp, bottom = 20.dp)) {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 64.dp).background(SignYellow)
+                    .clickable(role = Role.Button) { onDone(draft) }.testTag("station_filter_show").padding(12.dp),
+                contentAlignment = Alignment.Center
+            ) { Words(words.show(count), 22f, weight = FontWeight.Bold, color = SignInk, align = TextAlign.Center) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- One home
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OneHome(
+    words: StationWords, margin: Dp, home: StationHome?, state: ListState, isSaved: Boolean,
+    onBack: () -> Unit, onToggleSave: (StationHome) -> Unit, onAsk: (StationHome) -> Unit, onShare: (StationHome) -> Unit
+) {
+    val paint = stationPaint()
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = margin - 12.dp, top = 8.dp)) {
+            Tap(words.back, onBack, sign = Sign.BACK)
+            Spacer(Modifier.weight(1f))
+            if (home != null) {
+                Tap(
+                    if (isSaved) words.saved else words.save, { onToggleSave(home) },
+                    Modifier.testTag("home_save"), sign = Sign.SAVE, showLabel = true, filled = isSaved
+                )
+            }
+        }
+        if (home == null) {
+            if (state == ListState.LOADING) LoadingLines(words.loading, margin)
+            else Note(words.goneTitle, words.goneText, margin, button = words.seeAll, onClick = onBack)
+            return@Column
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            if (home.photos.isNotEmpty()) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp)) {
+                    val wide = if (home.photos.size == 1) maxWidth else maxWidth * 0.88f
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(home.photos) { url ->
+                            AsyncImage(
+                                model = url, contentDescription = words.what(home), contentScale = ContentScale.Crop,
+                                modifier = Modifier.width(wide).aspectRatio(4f / 3f).background(paint.quiet)
+                            )
+                        }
+                    }
+                }
+            }
+            HugeText(
+                if (home.rent > 0) StationHomes.rupees(home.rent) else words.askRent, if (home.rent > 0) 76.dp else 46.dp,
+                Modifier.padding(horizontal = margin).padding(top = 6.dp)
+            )
+            if (home.rent > 0) {
+                Words(listOfNotNull(words.aMonth, words.per(home.per)).joinToString(", "), 19f, Modifier.padding(horizontal = margin), FontWeight.Medium, paint.grey)
+            }
+            Words(
+                words.what(home), 27f, Modifier.padding(horizontal = margin).padding(top = 16.dp).semantics { heading() },
+                FontWeight.SemiBold, lineHeight = 1.18f
+            )
+            if (home.place.isStation) Strip(words, home, Modifier.padding(horizontal = margin).padding(top = 24.dp))
+
+            Column(Modifier.padding(horizontal = margin).padding(top = 26.dp)) {
+                ThinLine()
+                if (home.locality.isNotBlank()) Fact(words.area, home.locality)
+                Fact(words.deposit, if (home.deposit > 0) StationHomes.rupees(home.deposit) else words.notStated)
+                StationHomes.toMoveIn(home)?.let { Fact(words.toMoveIn, StationHomes.rupees(it)) }
+                home.people?.let { Fact(words.sharing, words.people(it)) }
+                Fact(words.furniture, home.furnishing?.let { words.furnishing(it) } ?: words.notStated)
+                home.areaSqFt?.let { Fact(words.carpetArea, words.sqFt(it)) }
+                home.freeFrom?.let { Fact(words.freeFrom, words.date(it)) }
+                Fact(words.brokerage, home.brokerage?.let { words.yesNo(it) } ?: words.notStated)
+            }
+            if (home.about.isNotBlank()) Words(home.about, 18f, Modifier.padding(horizontal = margin).padding(top = 18.dp), lineHeight = 1.4f)
+            Words(
+                (if (home.photos.isEmpty()) words.noPhotos + " " else "") + words.tip, 17f,
+                Modifier.padding(horizontal = margin).padding(top = 14.dp, bottom = 24.dp), color = paint.grey, lineHeight = 1.4f
+            )
+        }
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().height(IntrinsicSize.Min)) {
+            BottomButton(words.share, paint.ink, paint.bg, Modifier.weight(0.32f).testTag("home_share")) { onShare(home) }
+            BottomButton(words.whatsApp, SignYellow, SignInk, Modifier.weight(0.68f).testTag("home_ask")) { onAsk(home) }
+        }
+    }
+}
+
+@Composable
+private fun BottomButton(text: String, fill: Color, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.fillMaxHeight().heightIn(min = 72.dp).background(fill).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) { Words(text, 21f, weight = FontWeight.Bold, color = color, lineHeight = 1.1f, align = TextAlign.Center) }
+}
+
+/** Station sign, the line, how far, and the home at the end of it. */
+@Composable
+private fun Strip(words: StationWords, home: StationHome, modifier: Modifier) {
+    val paint = stationPaint()
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f, fill = false).background(SignYellow).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Words(words.name(home.place), 19f, weight = FontWeight.Bold, color = SignInk, lineHeight = 1.1f)
+        }
+        Spacer(Modifier.weight(0.5f).height(6.dp).background(paint.ink))
+        home.distance?.let {
+            Words(words.distance(it), 19f, Modifier.padding(horizontal = 10.dp), FontWeight.Bold, lineHeight = 1.1f)
+            Spacer(Modifier.weight(0.5f).height(6.dp).background(paint.ink))
+        }
+        SignIcon(Sign.HOME, paint.ink, size = 38.dp, thick = 3f)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Fact(label: String, value: String) {
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Words(label, 19f, Modifier.padding(end = 16.dp), color = stationPaint().grey)
+        Words(value, 19f, weight = FontWeight.SemiBold)
+    }
+    ThinLine()
+}
+
+// ---------------------------------------------------------------- Saved
+
+@Composable
+private fun SavedHomes(
+    words: StationWords, margin: Dp, saved: List<StationHome>, state: ListState, listState: LazyListState,
+    onTab: (StationTab) -> Unit, onRetry: () -> Unit, onHome: (String) -> Unit
+) {
+    Column(Modifier.fillMaxSize()) {
+        Words(
+            words.saved, 42f,
+            Modifier.statusBarsPadding().padding(horizontal = margin).padding(top = 24.dp, bottom = 12.dp).semantics { heading() }.testTag("station_saved"),
+            FontWeight.Bold, lineHeight = 1.1f, tight = true
+        )
+        ThinLine()
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            when {
+                state == ListState.LOADING || state == ListState.ERROR -> Waiting(words, state, margin, onRetry)
+                saved.isEmpty() -> Note(words.noSavedTitle, words.noSavedText, margin, button = words.seeAll) { onTab(StationTab.FIND) }
+                else -> LazyColumn(Modifier.fillMaxSize(), state = listState) {
+                    items(saved, key = { it.id }) { HomeRow(words, margin, it, onLine = false) { onHome(it.id) } }
+                }
+            }
+        }
+        StationBar(StationTab.SAVED, words.isHindi, onTab)
+    }
+}
+```
+
+### `app/src/main/java/com/example/ui/station/StationRoute.kt`
+```kotlin
+package com.example.ui.station
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.state.MarketplaceViewModel
+import com.example.ui.theme.LocalAppStrings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** PropSetu's own public WhatsApp number. Never put a flat owner's number here. */
+private const val PROPSETU_WHATSAPP = "917977541354"
+
+/** Connects the station screens to the app's live data. */
+@Composable
+fun StationRoute(viewModel: MarketplaceViewModel, tab: StationTab, isGuest: Boolean, onTab: (StationTab) -> Unit) {
+    val context = LocalContext.current
+    val isHindi = LocalAppStrings.current.languageCode == "hi"
+    val words = remember(isHindi) { StationWords(isHindi) }
+
+    val properties by viewModel.allProperties.collectAsStateWithLifecycle()
+    val flatmates by viewModel.allFlatmates.collectAsStateWithLifecycle()
+    val propertyFeed by viewModel.publicPropertiesFeed.collectAsStateWithLifecycle()
+    val flatmateFeed by viewModel.publicFlatmatesFeed.collectAsStateWithLifecycle()
+    val accountSaved by viewModel.savedPropertyIds.collectAsStateWithLifecycle()
+
+    // The station counts must cover every public home, so load all pages for all cities, not only the first 20.
+    val session = System.identityHashCode(viewModel)
+    var propertiesFor by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(session, propertyFeed.isLoadingInitial, propertyFeed.isLoadingMore, propertyFeed.items.size, propertyFeed.hasMore) {
+        if (propertyFeed.isLoadingInitial || propertyFeed.isLoadingMore) return@LaunchedEffect
+        if (propertiesFor != session) {
+            propertiesFor = session
+            viewModel.loadPublicPropertiesPage(reset = true, city = "")
+        } else if (propertyFeed.hasMore) {
+            viewModel.loadPublicPropertiesPage(reset = false, city = "")
+        }
+    }
+    var flatmatesFor by rememberSaveable { mutableStateOf(0) }
+    LaunchedEffect(session, flatmateFeed.isLoadingInitial, flatmateFeed.isLoadingMore, flatmateFeed.items.size, flatmateFeed.hasMore) {
+        if (flatmateFeed.isLoadingInitial || flatmateFeed.isLoadingMore) return@LaunchedEffect
+        if (flatmatesFor != session) {
+            flatmatesFor = session
+            viewModel.loadPublicFlatmatesPage(reset = true, city = "")
+        } else if (flatmateFeed.hasMore) {
+            viewModel.loadPublicFlatmatesPage(reset = false, city = "")
+        }
+    }
+
+    val homes by produceState<List<StationHome>?>(null, properties, flatmates, propertyFeed.items, flatmateFeed.items) {
+        value = withContext(Dispatchers.Default) {
+            StationHomes.all(properties + propertyFeed.items, flatmates + flatmateFeed.items)
+        }
+    }
+
+    var phoneSaved by remember { mutableStateOf(readSaved(context)) }
+
+    StationApp(
+        homes = homes.orEmpty(),
+        savedIds = remember(phoneSaved, accountSaved) { phoneSaved + accountSaved },
+        tab = tab,
+        isHindi = isHindi,
+        isLoading = homes == null || propertyFeed.isLoadingInitial || flatmateFeed.isLoadingInitial,
+        hasError = propertyFeed.errorMessage != null || flatmateFeed.errorMessage != null,
+        onTab = onTab,
+        onLanguage = { viewModel.setPreferredLanguage(if (isHindi) "en" else "hi") },
+        onRetry = {
+            viewModel.loadPublicPropertiesPage(reset = true, city = "")
+            viewModel.loadPublicFlatmatesPage(reset = true, city = "")
+        },
+        onToggleSave = { home ->
+            val inAccount = home.id in accountSaved
+            val wasSaved = inAccount || home.id in phoneSaved
+            if (!isGuest && !home.isFlatmatePost) {
+                // Signed in: keep it in the account. Also clear an older copy that was saved on this phone.
+                if (wasSaved == inAccount) viewModel.toggleSaveProperty(home.id)
+                phoneSaved = phoneSaved - home.id
+            } else {
+                phoneSaved = if (wasSaved) phoneSaved - home.id else phoneSaved + home.id
+            }
+            writeSaved(context, phoneSaved)
+        },
+        onAsk = { home ->
+            val link = Uri.parse("https://wa.me/$PROPSETU_WHATSAPP?text=" + Uri.encode(words.enquiry(home)))
+            open(context, Intent(Intent.ACTION_VIEW, link), words.noWhatsApp)
+        },
+        onShare = { home ->
+            val text = words.line(home) + "\nPropSetu WhatsApp: https://wa.me/$PROPSETU_WHATSAPP" +
+                (if (home.code.isBlank()) "" else "?text=" + Uri.encode(home.code))
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+            open(context, Intent.createChooser(send, words.share), words.share)
+        }
+    )
+}
+
+private fun open(context: Context, intent: Intent, problem: String) {
+    try {
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        Toast.makeText(context, problem, Toast.LENGTH_LONG).show()
+    }
+}
+
+private fun savedPrefs(context: Context) = context.getSharedPreferences("propsetu_saved_homes", Context.MODE_PRIVATE)
+private fun readSaved(context: Context): Set<String> = savedPrefs(context).getStringSet("ids", emptySet()).orEmpty().toSet()
+private fun writeSaved(context: Context, ids: Set<String>) = savedPrefs(context).edit().putStringSet("ids", ids).apply()
+```
+
+### `app/src/main/java/com/example/data/local/DemoDataCleanup.kt`
+```kotlin
+package com.example.data.local
+
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/**
+ * Deletes the demo rows that older versions stored on the phone.
+ * Rows are matched by their exact demo IDs, so real listings, users and leads are never touched.
+ */
+object DemoDataCleanup {
+
+    val demoIdsByTable: Map<String, List<String>> = mapOf(
+        "user_profiles" to SeedData.users.map { it.id },
+        "agencies" to SeedData.agencies.map { it.id },
+        "properties" to SeedData.properties.map { it.id },
+        "flatmate_listings" to SeedData.flatmateListings.map { it.id },
+        "tenant_requirements" to SeedData.requirements.map { it.id },
+        "enquiries" to SeedData.enquiries.map { it.id },
+        "site_visits" to SeedData.siteVisits.map { it.id },
+        "broker_collaborations" to SeedData.collaborations.map { it.id },
+        "notifications" to SeedData.notifications.map { it.id },
+        "reports" to SeedData.reports.map { it.id },
+        "audit_logs" to SeedData.auditLogs.map { it.id }
+    )
+
+    fun removeDemoRows(db: SupportSQLiteDatabase) {
+        demoIdsByTable.forEach { (table, ids) ->
+            if (ids.isNotEmpty()) {
+                val placeholders = ids.joinToString(",") { "?" }
+                db.execSQL("DELETE FROM `$table` WHERE `id` IN ($placeholders)", ids.toTypedArray<Any>())
+            }
+        }
+    }
+}
+```
+
+## Step 3: Replace these files completely
+This gives Account and Admin the same colours, font and square corners.
+
+### `app/src/main/java/com/example/ui/theme/Color.kt`
+```kotlin
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+val NavyPrimary = Color(0xFF17181A)
+val NavyContainer = Color(0xFFFFC800)
+val OnNavyContainer = Color(0xFF17181A)
+
+val AmberSecondary = Color(0xFF5E6167)
+val AmberBright = Color(0xFF17181A)
+val AmberContainer = Color(0xFFF0F1F2)
+val OnAmberContainer = Color(0xFF17181A)
+
+val EmeraldTertiary = Color(0xFF17181A)
+val EmeraldContainer = Color(0xFFF0F1F2)
+val OnEmeraldContainer = Color(0xFF17181A)
+
+val SandstoneBackground = Color(0xFFFFFFFF)
+val SurfaceWhite = Color(0xFFFFFFFF)
+val SurfaceVariantSlate = Color(0xFFF0F1F2)
+val OnSurfaceInk = Color(0xFF17181A)
+val OnSurfaceMuted = Color(0xFF5E6167)
+val OutlineHairline = Color(0xFFDCDEE1)
+val ErrorCrimson = Color(0xFFB91C1C)
+val ErrorContainerRose = Color(0xFFFEE2E2)
+
+// Dark theme tokens
+val DarkNavyPrimary = Color(0xFFF4F4F2)
+val DarkNavyContainer = Color(0xFFFFC800)
+val DarkAmberSecondary = Color(0xFFB4B6BA)
+val DarkAmberContainer = Color(0xFF292B2F)
+val DarkEmeraldTertiary = Color(0xFFF4F4F2)
+val DarkEmeraldContainer = Color(0xFF292B2F)
+val DarkBackground = Color(0xFF1B1C1F)
+val DarkSurface = Color(0xFF1B1C1F)
+val DarkSurfaceVariant = Color(0xFF292B2F)
+val DarkOnSurface = Color(0xFFF4F4F2)
+val DarkOnSurfaceMuted = Color(0xFFB4B6BA)
+val DarkOutline = Color(0xFF3A3C41)
+```
+
+### `app/src/main/java/com/example/ui/theme/Theme.kt`
+```kotlin
+package com.example.ui.theme
+
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+
+private val LightColors = lightColorScheme(
+    primary = NavyPrimary,
+    onPrimary = Color.White,
+    primaryContainer = NavyContainer,
+    onPrimaryContainer = OnNavyContainer,
+    secondary = AmberSecondary,
+    onSecondary = Color.White,
+    secondaryContainer = AmberContainer,
+    onSecondaryContainer = OnAmberContainer,
+    tertiary = EmeraldTertiary,
+    onTertiary = Color.White,
+    tertiaryContainer = EmeraldContainer,
+    onTertiaryContainer = OnEmeraldContainer,
+    background = SandstoneBackground,
+    onBackground = OnSurfaceInk,
+    surface = SurfaceWhite,
+    onSurface = OnSurfaceInk,
+    surfaceTint = SurfaceWhite,
+    surfaceContainerLowest = SurfaceWhite,
+    surfaceContainerLow = SurfaceWhite,
+    surfaceContainer = SurfaceWhite,
+    surfaceContainerHigh = SurfaceWhite,
+    surfaceContainerHighest = SurfaceVariantSlate,
+    surfaceVariant = SurfaceVariantSlate,
+    onSurfaceVariant = OnSurfaceMuted,
+    outline = OutlineHairline,
+    outlineVariant = Color(0xFFDCDEE1),
+    error = ErrorCrimson,
+    onError = Color.White,
+    errorContainer = ErrorContainerRose,
+    onErrorContainer = Color(0xFF7F1D1D)
+)
+
+private val DarkColors = darkColorScheme(
+    primary = DarkNavyPrimary,
+    onPrimary = Color(0xFF17181A),
+    primaryContainer = DarkNavyContainer,
+    onPrimaryContainer = Color(0xFF17181A),
+    secondary = DarkAmberSecondary,
+    onSecondary = Color(0xFF17181A),
+    secondaryContainer = DarkAmberContainer,
+    onSecondaryContainer = Color(0xFFF4F4F2),
+    tertiary = DarkEmeraldTertiary,
+    onTertiary = Color(0xFF17181A),
+    tertiaryContainer = DarkEmeraldContainer,
+    onTertiaryContainer = Color(0xFFF4F4F2),
+    background = DarkBackground,
+    onBackground = DarkOnSurface,
+    surface = DarkSurface,
+    onSurface = DarkOnSurface,
+    surfaceTint = DarkSurface,
+    surfaceContainerLowest = DarkSurface,
+    surfaceContainerLow = DarkSurface,
+    surfaceContainer = DarkSurface,
+    surfaceContainerHigh = DarkSurfaceVariant,
+    surfaceContainerHighest = DarkSurfaceVariant,
+    surfaceVariant = DarkSurfaceVariant,
+    onSurfaceVariant = DarkOnSurfaceMuted,
+    outline = DarkOutline,
+    outlineVariant = Color(0xFF3A3C41),
+    error = Color(0xFFFCA5A5),
+    onError = Color(0xFF7F1D1D),
+    errorContainer = Color(0xFF7F1D1D),
+    onErrorContainer = Color(0xFFFEE2E2)
+)
+
+val VyaparShapes = Shapes(
+    extraSmall = RoundedCornerShape(0.dp),
+    small = RoundedCornerShape(0.dp),
+    medium = RoundedCornerShape(0.dp),
+    large = RoundedCornerShape(0.dp),
+    extraLarge = RoundedCornerShape(0.dp)
+)
+
+@Composable
+fun PropSetuTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit
+) {
+    MaterialTheme(
+        colorScheme = if (darkTheme) DarkColors else LightColors,
+        typography = VyaparTypography,
+        shapes = VyaparShapes,
+        content = content
+    )
+}
+```
+
+### `app/src/main/java/com/example/ui/theme/Type.kt`
+```kotlin
+package com.example.ui.theme
+
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.example.ui.station.Anek
+
+// One typeface everywhere: Anek, for English and Hindi.
+val PlusJakartaDisplay = Anek
+val InterBody = Anek
+
+val VyaparTypography = Typography(
+    displaySmall = TextStyle(
+        fontFamily = PlusJakartaDisplay,
+        fontWeight = FontWeight.Bold,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.5).sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = PlusJakartaDisplay,
+        fontWeight = FontWeight.Bold,
+        fontSize = 24.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp
+    ),
+    headlineSmall = TextStyle(
+        fontFamily = PlusJakartaDisplay,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 26.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = PlusJakartaDisplay,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp
+    ),
+    titleMedium = TextStyle(
+        fontFamily = PlusJakartaDisplay,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp
+    ),
+    titleSmall = TextStyle(
+        fontFamily = InterBody,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = InterBody,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 22.sp
+    ),
+    bodyMedium = TextStyle(
+        fontFamily = InterBody,
+        fontWeight = FontWeight.Normal,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    bodySmall = TextStyle(
+        fontFamily = InterBody,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = InterBody,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 20.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = InterBody,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
+    labelSmall = TextStyle(
+        fontFamily = InterBody,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp
+    )
+)
+```
+
+## Step 4: Edit `app/src/main/java/com/example/ui/VyaparApp.kt`
+
+1. Add these imports:
+```kotlin
+import com.example.ui.station.StationBar
+import com.example.ui.station.StationRoute
+import com.example.ui.station.StationTab
+```
+
+2. Delete the whole `if (isGuest && !welcomeCompleted) { WelcomeScreen(...) return }` block. Guests must land straight on the station screen.
+
+3. `Routes.HOME` and `Routes.SAVED` must not use the old top bar or bottom bar. Set `showTopLevelChrome` like this:
+```kotlin
+    // Home and Saved are the station screens. They draw edge to edge with their own bottom bar.
+    val showTopLevelChrome = currentRoute in listOf(
+        Routes.EXPLORE,
+        Routes.FLATMATES,
+        Routes.WORKSPACE,
+        Routes.ACCOUNT
+    )
+```
+
+4. Delete the `topDestinations` list, the `NavigationBar` and the `NavigationRail`. Add this function just before the main layout:
+```kotlin
+    fun openTab(tab: StationTab) {
+        val route = when (tab) {
+            StationTab.FIND -> Routes.HOME
+            StationTab.SAVED -> Routes.SAVED
+            StationTab.ACCOUNT -> Routes.ACCOUNT
+        }
+        navController.navigate(route) {
+            popUpTo(Routes.HOME) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+```
+
+5. Use this bottom bar in the `Scaffold`:
+```kotlin
+            bottomBar = {
+                if (showTopLevelChrome) {
+                    StationBar(
+                        selected = if (currentRoute == Routes.EXPLORE) StationTab.FIND else StationTab.ACCOUNT,
+                        isHindi = preferredLanguage == "hi",
+                        onSelect = { openTab(it) }
+                    )
+                }
+            }
+```
+
+6. Replace the whole Home route with:
+```kotlin
+                    composable(Routes.HOME) {
+                        StationRoute(viewModel, StationTab.FIND, isGuest, onTab = { openTab(it) })
+                    }
+```
+
+7. Replace the whole Saved route with:
+```kotlin
+                    composable(Routes.SAVED) {
+                        StationRoute(viewModel, StationTab.SAVED, isGuest, onTab = { openTab(it) })
+                    }
+```
+
+8. Remove imports and values that are no longer used. If `BoxWithConstraints` was only used for `isWideScreen`, change it to `Box`.
+
+## Step 5: Edit `app/src/main/java/com/example/data/remote/FirestoreSyncRepository.kt`
+In both `fetchPublicPropertiesPage` and `fetchPublicFlatmatesPage`, replace the city filter and the `orderBy("updatedAt")` line with this. Import `com.google.firebase.firestore.FieldPath`.
+```kotlin
+            query = if (cleanCity.isNotBlank()) {
+                query.whereEqualTo("city", cleanCity).orderBy("updatedAt", Query.Direction.DESCENDING)
+            } else {
+                // All cities: page by document ID, which needs no extra Firestore index.
+                query.orderBy(FieldPath.documentId())
+            }
+```
+
+## Step 6: Edit `app/src/main/java/com/example/data/local/VyaparDatabase.kt`
+Stop adding sample flats when the app opens. Delete `seedInitialData`, `hasSeededInProcess`, `seedMutex` and their unused imports. Keep the database version and all migrations. The callback must be only this:
+```kotlin
+                    .addCallback(object : Callback() {
+                        // The marketplace shows real records only. Older versions inserted demo rows on every
+                        // launch, so remove exactly those rows from phones that already have them.
+                        override fun onOpen(db: SupportSQLiteDatabase) {
+                            super.onOpen(db)
+                            DemoDataCleanup.removeDemoRows(db)
+                        }
+                    })
+```
+
+## Step 7: Tests
+Create or replace these files:
+
+### `app/src/test/java/com/example/StationHomesTest.kt`
+```kotlin
+package com.example
+
+import com.example.data.model.BhkType
+import com.example.data.model.FurnishingStatus
+import com.example.data.model.ListingStatus
+import com.example.data.model.PropertyCategory
+import com.example.data.model.PropertyEntity
+import com.example.data.model.RoomSharingType
+import com.example.ui.station.HomeFilter
+import com.example.ui.station.HomeFor
+import com.example.ui.station.HomeKind
+import com.example.ui.station.RentPer
+import com.example.ui.station.StationDistance
+import com.example.ui.station.StationHomes
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StationHomesTest {
+    private fun property(
+        title: String = "Double sharing in 2 BHK for women, Andheri East",
+        description: String = "₹14,500 a month, per person. 10 min walk to Andheri station. For women. Ref PS-003.",
+        category: PropertyCategory = PropertyCategory.FLATMATE_SHARE,
+        locality: String = "Andheri East",
+        rent: Long = 14500L,
+        photos: String = "drawable:img_flat"
+    ) = PropertyEntity(
+        id = "x", ownerUserId = "", title = title, category = category, description = description,
+        state = "Maharashtra", city = "Mumbai", locality = locality, address = "", pinCode = "",
+        latitude = 0.0, longitude = 0.0, carpetAreaSqFt = 0, builtUpAreaSqFt = 0, monthlyRentInr = rent,
+        securityDepositInr = 45000L, maintenanceInr = 0L, floorLabel = "",
+        furnishingStatus = FurnishingStatus.NOT_STATED, parkingSpaces = 0, possessionDate = "2027-01-01",
+        brokerageTerms = "Zero Brokerage", amenitiesCsv = "", photoRefsCsv = photos,
+        brokerName = "", brokerPhoneMasked = "", bhkType = BhkType.BHK_2,
+        roomSharingType = RoomSharingType.NOT_STATED
+    )
+
+    @Test
+    fun `reads a shared room without inventing facts`() {
+        val h = StationHomes.from(property())!!
+        assertEquals("PS-003", h.code)
+        assertFalse(h.about.contains("PS-003"))
+        assertEquals("AB-9", StationHomes.from(property().copy(listingCode = "AB-9"))!!.code)
+        assertEquals("Andheri", h.place.name)
+        assertEquals(HomeKind.SHARING, h.kind)
+        assertEquals(HomeFor.WOMEN, h.who)
+        assertEquals(RentPer.PERSON, h.per)
+        assertEquals(2, h.people)
+        assertEquals(StationDistance(800, 10), h.distance)
+        assertEquals(59500L, StationHomes.toMoveIn(h))
+        assertEquals(false, h.brokerage)
+        assertNull(h.furnishing)
+        assertNull(h.areaSqFt)
+        assertTrue(h.photos.isEmpty())
+    }
+
+    @Test
+    fun `phone numbers never reach the screen`() {
+        val h = StationHomes.from(property(description = "Call +91 98765 43210 or 9876543210. Near metro."))!!
+        assertFalse(h.about.contains(Regex("\\d{5}")))
+    }
+
+    @Test
+    fun `hidden and commercial listings are left out`() {
+        assertNull(StationHomes.from(property().copy(listingStatus = ListingStatus.DRAFT)))
+        assertNull(StationHomes.from(property(category = PropertyCategory.RETAIL_SHOP)))
+        assertNull(StationHomes.from(property().copy(purpose = "sale")))
+    }
+
+    @Test
+    fun `total rent is never added to a deposit and missing rent never matches a budget`() {
+        val total = StationHomes.from(property(description = "₹46,000 a month, total for the flat, shared by the flatmates."))!!
+        assertEquals(RentPer.TOTAL, total.per)
+        assertNull(StationHomes.toMoveIn(total))
+        val none = StationHomes.from(property(rent = 0L))!!
+        assertFalse(HomeFilter(maxRent = 20000L).matches(none))
+        assertTrue(HomeFilter().matches(none))
+    }
+
+    @Test
+    fun `places follow the railway line and unknown areas stay at the end`() {
+        val names = listOf("Powai", "Vile Parle West", "Andheri East", "Malad East", "Khar West")
+            .map { StationHomes.from(property(locality = it))!! }
+        assertEquals(
+            listOf("Malad", "Andheri", "Vile Parle", "Khar Road", "Powai"),
+            StationHomes.groups(names).map { it.place.name }
+        )
+        assertEquals(listOf("Andheri"), StationHomes.search(StationHomes.groups(names), "andh").map { it.place.name })
+    }
+
+    @Test
+    fun `rupees use Indian commas and only web photos are shown`() {
+        assertEquals("₹1,25,000", StationHomes.rupees(125000L))
+        assertEquals("₹500", StationHomes.rupees(500L))
+        val h = StationHomes.from(property(photos = "drawable:img_a,https://x.test/1.jpg"))!!
+        assertEquals(listOf("https://x.test/1.jpg"), h.photos)
+    }
+
+    @Test
+    fun `a shared bed imported as a flat is not shown as a whole flat`() {
+        val h = StationHomes.from(property(category = PropertyCategory.RESIDENTIAL_FLAT, description = "Near metro."))!!
+        assertEquals(HomeKind.SHARING, h.kind)
+        assertNull(h.per)
+        val flat = StationHomes.from(property(title = "2 BHK for rent, Andheri East", category = PropertyCategory.RESIDENTIAL_FLAT, description = "Lift."))!!
+        assertEquals(RentPer.FLAT, flat.per)
+    }
+}
+```
+
+### `app/src/test/java/com/example/DemoDataCleanupTest.kt`
+```kotlin
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.DemoDataCleanup
+import com.example.data.local.SeedData
+import com.example.data.local.VyaparDatabase
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DemoDataCleanupTest {
+
+    @Test
+    fun `cleanup removes every demo listing and keeps real ones`() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext<Context>(),
+            VyaparDatabase::class.java
+        ).allowMainThreadQueries().build()
+        try {
+            val real = SeedData.properties.first().copy(id = "prop_a1b2c3d4", title = "Real listing")
+            db.dao().insertProperties(SeedData.properties + real)
+
+            DemoDataCleanup.removeDemoRows(db.openHelper.writableDatabase)
+
+            assertEquals(listOf("prop_a1b2c3d4"), db.dao().getAllPropertiesOnce().map { it.id })
+        } finally {
+            db.close()
+        }
+    }
+}
+```
+
+### `app/src/test/java/com/example/MainActivityCrashAndAuthTest.kt`
+```kotlin
+package com.example
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.SessionPreferences
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w412dp-h915dp-xxxhdpi")
+class MainActivityCrashAndAuthTest {
+
+    @get:Rule(order = 0)
+    val prefsSetupRule = object : ExternalResource() {
+        override fun before() {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val prefs = SessionPreferences(context)
+            runBlocking {
+                prefs.markLiveFirebaseMigrationDone()
+                prefs.setDebugEnvironmentMode(com.example.config.AppDataEnvironment.LOCAL_TEST_FIXTURES.name)
+                prefs.setWelcomeCompleted(false)
+                prefs.setPreferredDiscoveryMode("HOME")
+                prefs.setPreferredLanguage("en")
+            }
+        }
+    }
+
+    @get:Rule(order = 1)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    private fun waitForTag(tag: String) {
+        composeRule.waitUntil(timeoutMillis = 10_000L) {
+            composeRule.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun `cold start opens the station screen then Saved Account and Sign-In cleanly`() {
+        // Guests land straight on "Which station?" with no welcome wall in front of it.
+        waitForTag("station_ask")
+        composeRule.onNodeWithTag("station_ask").assertIsDisplayed()
+        composeRule.onNodeWithTag("station_search").assertIsDisplayed()
+        composeRule.onNodeWithTag("station_kind_flat").performClick()
+        composeRule.onNodeWithTag("station_kind_all").performClick()
+
+        composeRule.onNodeWithTag("nav_tab_saved").performClick()
+        waitForTag("station_saved")
+        composeRule.onNodeWithTag("nav_tab_home").performClick()
+        waitForTag("station_ask")
+
+        composeRule.onNodeWithTag("nav_tab_account").performClick()
+        waitForTag("topbar_sign_in_btn")
+        composeRule.onNodeWithTag("topbar_sign_in_btn").performClick()
+        waitForTag("google_sign_in_button")
+        composeRule.onNodeWithTag("google_sign_in_button").assertIsDisplayed()
+    }
+}
+```
+
+## Step 8: Build and check
+1. Build the app, run the tests and restart the phone preview.
+2. The first screen must say **"Which station?"**, on white, or on dark grey in dark mode. If you see "Homes ready to move into" or "New today", Step 4 is not done.
+3. Check that Find, Saved, Account, Hindi, the budget filter and Ask on WhatsApp open without a crash.
+4. "Homes are coming soon" is correct when no real flat has been approved yet. Do not add sample flats to fill the screen.
+5. Tell me in simple words: what you changed, what you tested, and anything that did not work.
